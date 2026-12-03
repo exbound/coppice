@@ -1231,3 +1231,43 @@ fn export_takes_the_writer_options_but_not_reference() {
             .contains("BTCPP_version=\"4.11\"")
     );
 }
+
+/// The includes are written from the destination as it really is to the
+/// files the export loaded, through any symbolic link: the new project
+/// includes the files the export checked.
+#[cfg(unix)]
+#[test]
+fn export_follows_symbolic_links_to_the_files_it_checked() {
+    use std::os::unix::fs::symlink;
+    let dir = scratch("cli-export-links");
+    // `p/link` leads to `q/dir`, so `link/../t.xml` is `q/t.xml`, though
+    // read lexically it would be `p/t.xml`, which does not exist.
+    fs::create_dir_all(dir.join("p")).unwrap();
+    fs::create_dir_all(dir.join("q/dir")).unwrap();
+    fs::copy(
+        fixture("reference/o-answers-3/in-o18-proj/tree-a.xml"),
+        dir.join("q/t.xml"),
+    )
+    .unwrap();
+    symlink(dir.join("q/dir"), dir.join("p/link")).unwrap();
+    fs::write(
+        dir.join("p/proj.btproj"),
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<root BTCPP_format=\"4\" project_name=\"P\">\n  <include path=\"link/../t.xml\"/>\n</root>\n",
+    )
+    .unwrap();
+    // The destination itself reached through a link: `p/out` leads to
+    // `r/deep/out`.
+    fs::create_dir_all(dir.join("r/deep/out")).unwrap();
+    symlink(dir.join("r/deep/out"), dir.join("p/out")).unwrap();
+    let output = dir.join("p/out/new.btproj");
+    let out = run(&[Path::new("export"), &dir.join("p/proj.btproj"), &output]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let text = fs::read_to_string(&output).unwrap();
+    assert!(
+        text.contains("<include path=\"../../../q/t.xml\"/>"),
+        "{text}"
+    );
+    // And the new project loads: its include is the file checked.
+    let out = run(&[Path::new("check"), &output]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+}

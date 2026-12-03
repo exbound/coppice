@@ -25,9 +25,14 @@ fn assert_bytes(got: &str, want: &str, what: &str) {
     );
 }
 
+/// The destination as `export_reference` takes it: canonical.
+fn real(directory: &Path) -> PathBuf {
+    fs::canonicalize(directory).unwrap_or_else(|e| panic!("{}: {e}", directory.display()))
+}
+
 fn export(project: &Path, directory: &Path, options: &ReferenceOptions) -> String {
     let p = Project::load(project).unwrap();
-    p.export_reference(directory, options)
+    p.export_reference(&real(directory), options)
         .unwrap_or_else(|e| panic!("{}: refused: {e:#?}", project.display()))
         .text
 }
@@ -55,19 +60,21 @@ fn copy(from: &Path, to: &Path) {
     }
 }
 
-/// The O-18b capture layout, rebuilt under the build's scratch directory:
-/// the third set under `o-fixtures-3/`, the fourth under `o-fixtures-4/`,
-/// and the first set's `in-o4-paths/abs.xml` under `o-fixtures/`, where
-/// `in-original`'s absolute include pointed (the published copy carries
-/// a neutral path, which this rewrites to the file's place here).
+/// The O-18b capture layout, rebuilt under the build's scratch directory,
+/// as far as the written include lines record it: the third set under
+/// `o-fixtures-3/` and the first set's `in-o4-paths/abs.xml` under
+/// `o-fixtures/`, where `in-original`'s absolute include pointed (the
+/// published copy carries a neutral path, which this rewrites to the
+/// file's place here), each beside the fourth set's directory. That
+/// directory's name is not recorded; `set-4` stands for it.
 fn capture_layout(name: &str) -> PathBuf {
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = fs::remove_dir_all(&root);
     copy(&fixtures().join("o-answers-3"), &root.join("o-fixtures-3"));
-    copy(&fixtures().join("o-answers-4"), &root.join("o-fixtures-4"));
+    copy(&fixtures().join("o-answers-4"), &root.join("set-4"));
     let abs = root.join("o-fixtures/in-o4-paths/abs.xml");
     copy(&fixtures().join("o-answers/in-o4-paths/abs.xml"), &abs);
-    let proj = root.join("o-fixtures-4/in-original/proj.btproj");
+    let proj = root.join("set-4/in-original/proj.btproj");
     let text = read(&proj);
     let neutral = "/abs/in-o4-paths/abs.xml";
     assert_eq!(text.matches(neutral).count(), 1);
@@ -95,13 +102,12 @@ fn f8_o18_an_export_writes_the_project_file_with_includes_pointing_back() {
 #[test]
 fn f8_o18b_every_include_form_is_rewritten_relative_to_the_destination() {
     let root = capture_layout("o18b");
-    let four = root.join("o-fixtures-4");
+    let four = root.join("set-4");
     for (input, out) in [
         (
             root.join("o-fixtures-3/in-o18-proj/proj.btproj"),
             "out-o18b-control",
         ),
-        (four.join("in-original/proj.btproj"), "out-o18b-original"),
         (four.join("in-no-abs/proj.btproj"), "out-o18b-no-abs"),
         (
             four.join("in-no-abs-no-parent/proj.btproj"),
@@ -112,6 +118,53 @@ fn f8_o18b_every_include_form_is_rewritten_relative_to_the_destination() {
         let got = export(&input, &dir, &ReferenceOptions::default());
         assert_bytes(&got, &read(&dir.join("proj.btproj")), out);
     }
+}
+
+/// The original O-4 project is where the record leaves the include order
+/// open (spec §3.3 rule 4): the reference wrote the absolute include's
+/// `../../` path last, which sorting on the written path does not give.
+/// The export refuses; each include line it would write is the
+/// reference's.
+#[test]
+fn f8_o18b_the_original_include_order_is_not_settled() {
+    let root = capture_layout("o18b-original");
+    let input = root.join("set-4/in-original/proj.btproj");
+    let dir = real(&root.join("set-4/out-o18b-original"));
+    let p = Project::load(&input).unwrap();
+    let r = p
+        .export_reference(&dir, &ReferenceOptions::default())
+        .unwrap_err();
+    let kinds: Vec<_> = r.iter().map(|d| (d.document, d.diagnostic.kind)).collect();
+    assert_eq!(kinds, [(0, DiagnosticKind::NotInRecord)]);
+    assert!(r[0].diagnostic.message.contains("include order"), "{r:?}");
+    let want = read(&dir.join("proj.btproj"));
+    let mut want: Vec<&str> = want.lines().filter(|l| l.contains("<include ")).collect();
+    want.sort();
+    let mut got: Vec<String> = p
+        .documents()
+        .iter()
+        .skip(1)
+        .map(|d| {
+            let rel = pathdiff(&dir, &d.canonical_path);
+            format!("    <include path=\"{rel}\"/>")
+        })
+        .collect();
+    got.sort();
+    assert_eq!(got, want);
+}
+
+/// The relative path from directory `from` to file `to`, both canonical.
+fn pathdiff(from: &Path, to: &Path) -> String {
+    let f: Vec<_> = from.components().collect();
+    let t: Vec<_> = to.components().collect();
+    let common = f.iter().zip(&t).take_while(|(a, b)| a == b).count();
+    let mut parts = vec!["..".to_owned(); f.len() - common];
+    parts.extend(
+        t[common..]
+            .iter()
+            .map(|c| c.as_os_str().to_str().unwrap().to_owned()),
+    );
+    parts.join("/")
 }
 
 #[test]
@@ -128,7 +181,6 @@ fn f8_an_exported_project_exports_to_the_same_bytes() {
 /// number.
 #[test]
 fn f8_the_earlier_sets_outside_their_include_lines() {
-    let root = capture_layout("o4");
     let target = |t: &str| ReferenceOptions {
         target: t.to_owned(),
         ..ReferenceOptions::default()
@@ -152,11 +204,6 @@ fn f8_the_earlier_sets_outside_their_include_lines() {
         (
             f.join("o-answers/in-o6-model/proj.btproj"),
             f.join("o-answers/out-o6/proj.btproj"),
-            ReferenceOptions::default(),
-        ),
-        (
-            root.join("o-fixtures-4/in-original/proj.btproj"),
-            f.join("o-answers/out-o4/proj.btproj"),
             ReferenceOptions::default(),
         ),
         (
@@ -314,30 +361,66 @@ fn a_plain_project_exports() {
     );
 }
 
-#[test]
-fn includes_are_sorted_on_the_resolved_path_not_the_written_one() {
-    // From /x/out, `/y/b.xml` is written `../../y/b.xml`, which sorts
-    // before `../a/z.xml`; resolved, `/x/a/z.xml` sorts first. The source
-    // order is the reverse of the resolved one, as in O-16b.
-    let proj = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<root BTCPP_format=\"4\" project_name=\"P\">\n  <include path=\"../../y/b.xml\"/>\n  <include path=\"z.xml\"/>\n</root>\n";
-    let mut files: HashMap<PathBuf, Vec<u8>> = HashMap::new();
-    files.insert(PathBuf::from("/x/a/proj.btproj"), proj.as_bytes().to_vec());
-    files.insert(PathBuf::from("/x/a/z.xml"), TREE.as_bytes().to_vec());
-    files.insert(
-        PathBuf::from("/y/b.xml"),
-        TREE.replace("\"T\"", "\"U\"").into_bytes(),
+/// Export a project at `/x/a/proj.btproj` with `includes` (written
+/// path, file path) to `/x/out`.
+fn order(includes: &[(&str, &str)]) -> Result<Vec<String>, Vec<DiagnosticKind>> {
+    let lines: String = includes
+        .iter()
+        .map(|(w, _)| format!("  <include path=\"{w}\"/>\n"))
+        .collect();
+    let proj = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<root BTCPP_format=\"4\" project_name=\"P\">\n{lines}</root>\n"
     );
+    let mut files: HashMap<PathBuf, Vec<u8>> = HashMap::new();
+    files.insert(PathBuf::from("/x/a/proj.btproj"), proj.into_bytes());
+    for (i, (_, file)) in includes.iter().enumerate() {
+        let tree = TREE.replace("\"T\"", &format!("\"T{i}\""));
+        files.insert(PathBuf::from(file), tree.into_bytes());
+    }
     let p = Project::load_from(Path::new("/x/a/proj.btproj"), &mut Mem(files)).unwrap();
-    let text = p
-        .export_reference(Path::new("/x/out"), &ReferenceOptions::default())
-        .unwrap()
-        .text;
-    let includes: Vec<&str> = text.lines().filter(|l| l.contains("<include")).collect();
+    p.export_reference(Path::new("/x/out"), &ReferenceOptions::default())
+        .map(|e| {
+            e.text
+                .lines()
+                .filter(|l| l.contains("<include"))
+                .map(str::to_owned)
+                .collect()
+        })
+        .map_err(|r| r.into_iter().map(|d| d.diagnostic.kind).collect())
+}
+
+#[test]
+fn includes_are_sorted_where_the_candidate_orders_agree() {
+    // The source order is the reverse, as in O-16b.
     assert_eq!(
-        includes,
+        order(&[("z.xml", "/x/a/z.xml"), ("sub/b.xml", "/x/a/sub/b.xml")]).unwrap(),
         [
-            "    <include path=\"../a/z.xml\"/>",
-            "    <include path=\"../../y/b.xml\"/>"
+            "    <include path=\"../a/sub/b.xml\"/>",
+            "    <include path=\"../a/z.xml\"/>"
+        ]
+    );
+}
+
+#[test]
+fn an_include_order_the_record_does_not_settle_is_refused() {
+    // From /x/out, /y/b.xml is written ../../y/b.xml, which sorts before
+    // ../a/z.xml; resolved, /x/a/z.xml sorts first.
+    assert_eq!(
+        order(&[("../../y/b.xml", "/y/b.xml"), ("z.xml", "/x/a/z.xml")]),
+        Err(vec![DiagnosticKind::NotInRecord])
+    );
+    // Written and resolved orders agree, but an include absolute in the
+    // source does not come last.
+    assert_eq!(
+        order(&[("/x/a/b.xml", "/x/a/b.xml"), ("z.xml", "/x/a/z.xml")]),
+        Err(vec![DiagnosticKind::NotInRecord])
+    );
+    // ... and where it does come last, all three agree.
+    assert_eq!(
+        order(&[("/x/a/z.xml", "/x/a/z.xml"), ("b.xml", "/x/a/b.xml")]).unwrap(),
+        [
+            "    <include path=\"../a/b.xml\"/>",
+            "    <include path=\"../a/z.xml\"/>"
         ]
     );
 }
@@ -427,6 +510,55 @@ fn what_the_record_does_not_cover_is_refused() {
     // A tab in a value.
     let p = project(inc).replace("project_name=\"P\"", "project_name=\"a&#9;b\"");
     assert_eq!(kinds(&refused(&p, &t)), [(0, not)]);
+    // DOCTYPE, CDATA, and text outside an element, at the root and
+    // directly inside the model block.
+    let p = project(inc).replace("<root", "<!DOCTYPE root>\n<root");
+    assert_eq!(kinds(&refused(&p, &t)), [(0, not)]);
+    let p = project(&format!("{inc}  <![CDATA[x]]>\n"));
+    assert_eq!(kinds(&refused(&p, &t)), [(0, not)]);
+    let p = project(&format!("{inc}  stray\n"));
+    assert_eq!(kinds(&refused(&p, &t)), [(0, not)]);
+    let p = project(&format!(
+        "{inc}  <TreeNodesModel>junk <Action ID=\"U\"/></TreeNodesModel>\n"
+    ));
+    assert_eq!(kinds(&refused(&p, &t)), [(0, not)]);
+    // An attribute on the model block; an include with a child.
+    let p = project(&format!("{inc}  <TreeNodesModel x=\"1\"/>\n"));
+    assert_eq!(kinds(&refused(&p, &t)), [(0, not)]);
+    let p = project("  <include path=\"t.xml\"><x/></include>\n");
+    assert_eq!(kinds(&refused(&p, &t)), [(0, not)]);
+    // A declared model the writer cannot write, used or not, and a
+    // SubTree model.
+    let p = project(&format!(
+        "{inc}  <TreeNodesModel>\n    <Action ID=\"U\">\n      <input_port name=\"p\" default=\"1\"/>\n    </Action>\n  </TreeNodesModel>\n"
+    ));
+    assert_eq!(kinds(&refused(&p, &t)), [(0, not)]);
+    let p = project(&format!(
+        "{inc}  <TreeNodesModel>\n    <SubTree ID=\"S\"/>\n  </TreeNodesModel>\n"
+    ));
+    assert_eq!(kinds(&refused(&p, &t)), [(0, not)]);
+    // A format that is not the mode's, and a stamp in V3 mode.
+    let v3 = ReferenceOptions {
+        mode: WriteMode::V3,
+        ..ReferenceOptions::default()
+    };
+    let r = mem_export(&project(inc), &t, &v3).unwrap_err();
+    assert!(
+        r.iter()
+            .any(|(d, k, m)| *d == 0 && *k == not && m.contains("BTCPP_format")),
+        "{r:?}"
+    );
+    let tree3 = TREE.replace("BTCPP_format=\"4\"", "BTCPP_format=\"3\"");
+    let p = project(inc).replace(
+        "BTCPP_format=\"4\"",
+        "BTCPP_format=\"3\" BTCPP_version=\"4.10\"",
+    );
+    let r = mem_export(&p, &[("/p/t.xml", &tree3)], &v3).unwrap_err();
+    assert!(
+        r.iter()
+            .any(|(d, k, m)| *d == 0 && *k == not && m.contains("V3 mode")),
+        "{r:?}"
+    );
     // A stamp newer than the target.
     let p = project(inc).replace("project_name", "BTCPP_version=\"4.11\" project_name");
     assert_eq!(kinds(&refused(&p, &t)), [(0, DiagnosticKind::NewerStamp)]);

@@ -60,7 +60,7 @@ behavior) / *implemented* / *verified* (the §8 oracle passes). `full` /
 | F5 | Lossless save (coppice's default): load then save unmodified, byte-identical | C3 | n/a — the reference has no lossless save (answers O-9); this is coppice's own guarantee | yes | partial — byte-exact over the self-authored fixture set plus the one-byte negative control | §3.1 |
 | F6 | Reference save of a tree file (`--reference`): the canonical writer | C3 | yes (answers, canonical style; O-10, O-13, O-14, O-16), except attributes other than `name` and ports, built-in port lists and order, and some root and include cases (O-17) | yes: `reference.rs`, with the refusals of §3.7 | partial: the F6 rows of §8, byte-exact against the reference's output (`crates/coppice-doc/tests/reference.rs`) | §3.2 |
 | F7 | Reference save in V3 mode | C3 | yes (answers O-12: the V4 writer, no stamp) | yes: V3 mode of the same writer | partial: the one F7 row of §8, byte-exact | §3.5 |
-| F8 | Reference project export | C3 | yes for unmodified trees (answers O-1, O-2, O-4, O-6, O-11, O-14, O-16, O-18, O-18b): the project file only, its layout, models and stamp, includes rewritten relative to the destination; the include order is a hypothesis consistent with every export, and what triggered the first session's copy-and-flatten is not established | yes: `export.rs` (`Project::export_reference`), the `export` command, with the refusals of §3.3 | partial: the F8 rows of §8: the O-18 and O-18b exports byte-exact, the earlier sets byte-exact outside their include lines (`crates/coppice-doc/tests/export.rs`) | §3.3 |
+| F8 | Reference project export | C3 | yes for unmodified trees (answers O-1, O-2, O-4, O-6, O-11, O-14, O-16, O-18, O-18b): the project file only, its layout, models and stamp, includes rewritten relative to the destination; the include order is sorted by a rule the record does not settle (two hypotheses fit), and what triggered the first session's copy-and-flatten is not established | yes: `export.rs` (`Project::export_reference`), the `export` command, with the refusals of §3.3 | partial: the F8 rows of §8: the O-18 exports and three O-18b exports byte-exact, the O-18b original refused for its include order with each of its include lines the reference's, the earlier sets byte-exact outside their include lines (`crates/coppice-doc/tests/export.rs`) | §3.3 |
 | F9 | Reference save-as of a standalone tree: a bare canonical tree | C3 | yes (answers O-5, O-13) | yes: the same writer, with the file's own models | partial: the F9 rows of §8, byte-exact | §3.4 |
 | F10 | Dialect detection and port-versus-model diagnostics | C3 | yes (dossier WP1, WP3) | partial — on a single document: dialect suggestion, missing format, leaf with children, unknown port, misplaced node ID, malformed, duplicate or built-in-shadowing models, decided as BehaviorTree.CPP's loader decides (BT 4.9.0 `src/xml_parsing.cpp:557-677,763-850`). Across a project (F3, §2.3.1): nodes checked against the project's merged models, plus include problems, replaced trees, an unknown main tree and subtrees that name no tree. Not yet on logs or the monitor tree | partial — the first set's F10 reference fixtures (the leaf-with-child trees) and inline inputs; the second set's leaf-with-child inputs; and its two unknown-port inputs (a built-in `Script` attribute), checked against the built-in port lists taken from the library source (`tests/reference.rs`) | §2.5, §3.6 |
 | F11 | Read `.btlog` | C2 | yes (surface §1, dossier WP2/G-2) | yes: `crates/coppice-btlog` | partial: the F11 row of §8 passes against BehaviorTree.CPP 4.9.0's `FileLogger2` (`crates/coppice-btlog/tests/oracle.rs`, run by `just oracle`), plus synthetic buffers (`tests/btlog.rs`); no log written by the reference's own recorder is in the record | §4.1 |
@@ -487,7 +487,9 @@ its destination:
 A tree **modified** in the editor shows a ticked row in the export
 dialog, and with the tick the reference saves that tree **in place**,
 at its include path, with the reference writer of §3.2. It is not
-saved to the destination (answers O-18, `o-answers-3/out-o18-mod/`).
+saved to the destination (answers O-18; `o-answers-3/out-o18-mod/` holds
+the project file only, and the tree saved in place was restored after
+the measurement, so its bytes are not published).
 coppice has no editing state, so no tree is ever modified at export
 time and `export` writes no tree file. A tree is rewritten in place by
 `save --reference --project` (§3.2), which the user runs separately.
@@ -527,24 +529,34 @@ lines excluded.
    include is re-expressed as a relative path
    (`o-answers-4/out-o18b-original/proj.btproj`). An include whose
    target lies beside the new project keeps its plain name
-   (`o-answers-2/out-o16a/proj.btproj`). Two details are **HYPOTHESES**
-   (coppice's choices; the record does not separate them):
-   - the include is resolved against the project file's directory
-     lexically, removing `.` and `..` segments without following
-     symbolic links;
-   - the written separator is `/`.
+   (`o-answers-2/out-o16a/proj.btproj`). How "the file it resolved to"
+   meets symbolic links is not in the record. coppice writes the path
+   from the destination directory to the file the loader opened, both
+   as the file system resolves them (canonical paths), so the new
+   project includes the very file the export checked. The written
+   separator is `/`. Both are coppice's choices.
 
    In the second set, the includes point at the trees' **last-saved**
    locations, which the session had moved by saving each tree elsewhere
    first (answers O-11). coppice keeps no such history, so those rows
    are compared with the include lines excluded (§8).
-4. **Include order: ascending on the resolved absolute path**, byte
-   order. This is a **HYPOTHESIS**: every project-file-only export in
-   the record agrees with it, but none can tell it apart from ordering on the written
-   path except `o-answers-4/out-o18b-original/proj.btproj`, and that one
-   only through the capture layout §8 reconstructs. Sorting on the
-   written path would put its `../../` include first; the reference
-   writes it last.
+4. **Include order: sorted, by a rule the record does not settle.**
+   Every project-file-only export is ascending in byte order on the
+   written path, except `o-answers-4/out-o18b-original/proj.btproj`.
+   There the include written `../../o-fixtures/in-o4-paths/abs.xml`,
+   absolute in the source, comes last, though it sorts first on the
+   written path. Two rules fit every export, and both are
+   **HYPOTHESES**:
+   - ascending on the resolved absolute path. This fits only if the
+     fourth set's own directory, whose name the record does not give,
+     sorts below `o-fixtures/` byte for byte, as a name like
+     `o-fixtures-4` would;
+   - ascending on the written path, with the includes absolute in the
+     source last.
+
+   coppice writes the includes in byte order where these orders and
+   plain written-path order all agree, and refuses the export where
+   they do not (§7, O-18c). The O-18b original export is such a case.
 5. **Models** (answers O-6, O-12, O-14). The block holds **every** model
    the project file declares, used or not
    (`o-answers-2/out-o14-export/proj.btproj`), laid out as in §3.2
@@ -566,25 +578,36 @@ the record gives no rule coppice refuses rather than guesses:
   (§2.3.1);
 - in V3 mode, two tree files for which the importer would create
   different models of one `ID`;
+- an include order rule 4 does not settle;
 - in the project file:
   - a root attribute other than `BTCPP_format`, `BTCPP_version` and
     `project_name`, or no `project_name`;
+  - a `BTCPP_format` other than `4` in V4 mode or `3` in V3 mode, a
+    stamp in V3 mode, and a stamp that is not a canonical `MAJOR.MINOR`
+    (as §3.7);
   - a root child other than `<include>` and `<TreeNodesModel>`, such as
     a `<BehaviorTree>`;
-  - an `<include>` with an attribute other than `path` (`ros_pkg`);
-  - two includes of one file;
+  - an `<include>` with an attribute other than `path` (`ros_pkg`), or
+    with child elements;
+  - two includes of one file, also when one reaches it through a
+    symbolic link;
+  - a declared model that §3.7 would refuse in a tree file's block,
+    used or not (a port `default`, for example), and a `SubTree` model
+    (O-17 f);
   - any comment other than the one of §3.2 rule 4, which an exported
     project already carries and an export writes once;
   - and what §3.7 refuses in a tree file: a DOCTYPE, a processing
-    instruction, a byte-order mark, CDATA, text outside an element, an
-    attribute on `<TreeNodesModel>`, and a tab or line break in an
-    attribute value;
+    instruction, a byte-order mark, CDATA, text outside an element
+    (directly inside `<TreeNodesModel>` included), an attribute on
+    `<TreeNodesModel>`, and a tab or line break in an attribute value;
 - an include whose path cannot be expressed relative to the new
   project file, such as one on another drive.
 
 An export never overwrites a file: the new project file must not exist.
 The export is computed in full before the file is created, so a refused
-export writes nothing. What the reference would have announced in a
+export writes nothing. As in the tree writer, a last check parses the
+output and refuses output that is not well-formed. What the reference
+would have announced in a
 prompt is reported as a note: a raised stamp, and each model the V3
 importer created.
 
@@ -1021,7 +1044,7 @@ public research record before it enters this spec (see `clean-room.md`).
 | O-7 | The reference's reconnect back-off after a publisher restart | F13 | a timing description; non-blocking (coppice's own policy stands) |
 | O-17 | Writer cases the fixtures do not cover: (a) which ports of a **built-in** node are written, in what order, and whether unset ones are written empty (e.g. `Sleep`, `Repeat`, `RetryUntilSuccessful`, `SubTree` with and without `_autoremap`); (b) attributes that are neither `name` nor a port: `ID` on the explicit `<Action ID="…">` form, `_skipIf` and the other reserved attributes, subtree remappings; (c) root attributes other than the format, version and project name, such as `main_tree_to_execute`; (d) `<include>` in a tree file; (e) a port's `default` attribute and description text in the written model block; (f) model selection for the explicit form and for subtree models; (g) whether a tag with one long attribute value wraps; (h) the V3-mode model importer's defaults beyond one node with one attribute, and which node types V3 mode treats as built-in; (i) whether a declared model that agrees with a built-in is refused; (j) a V4 save of a node whose declared model's ports, or `name`, are set out of order in the source; (k) whether the reference refuses an attribute that is not a port of a **declared** model; (l) the model block's sort key for IDs differing in case; (m) how `output_port` and `inout_port` rows are written in a model block | F6, F7, F9 | one saved input per case |
 | O-18, O-18b | answered (`dossiers/groot2-o-answers-3.md`, `dossiers/groot2-o-answers-4.md`): an export writes the project file only, includes rewritten relative to the destination; a ticked modified tree is saved in place | — | — |
-| O-18c | What triggered the first session's copy-and-flatten export (answers O-2, O-4, O-6): all trees modified at once, the pre-filled destination, or the trees' last-saved locations (answers O-18b). Not blocking: coppice exports with no tree modified, which O-18b settles | none in v1 (an editor's export) | the O-4 project exported with every tree modified, and with the pre-filled destination |
+| O-18c | (a) What triggered the first session's copy-and-flatten export (answers O-2, O-4, O-6): all trees modified at once, the pre-filled destination, or the trees' last-saved locations (answers O-18b); not blocking, as coppice exports with no tree modified, which O-18b settles. (b) The include order (§3.3 rule 4): resolved absolute path, or written path with absolute includes last; until settled, coppice refuses an export where they disagree | (a) none in v1 (an editor's export); (b) F8, partly | (a) the O-4 project exported with every tree modified, and with the pre-filled destination; (b) one export whose includes resolve in one order and are written in the other, with no absolute include, and the capture layout of the O-18b original export |
 
 ## 8. Compatibility oracle
 
@@ -1053,7 +1076,7 @@ committed.
    | F8 | `in-o2-diff-corrected/` (older stamp, upgrade chosen) | project export, the first session | `out-o2-diff/proj.btproj` |
    | F8 | `in-o6-model/` | project export, the first session | `out-o6/proj.btproj` |
    | F6 | `in-o4-paths/sub/tree.xml`, `in-o4-paths/deep/nest/tree2.xml`, `in-o4-paths/abs.xml`, `outside.xml` (the O-4 export's trees, as single trees) | canonical tree write | `out-o4/tree.xml`, `out-o4/tree2.xml`, `out-o4/abs.xml`, `out-o4/outside.xml` |
-   | F8 | `in-o4-paths/` (with `outside.xml`, its `../` include), exported from the O-18b layout below, as `o-answers-4/in-original/` is the same project byte for byte | project export, the first session | `out-o4/proj.btproj` |
+   | F8 | `in-o4-paths/` (with `outside.xml`, its `../` include) | project export, the first session; the same project as `o-answers-4/in-original/` byte for byte, whose include order coppice refuses (§3.3 rule 4), so not compared | `out-o4/proj.btproj` |
    | F6 | `o-answers-2/out-o10-corrected/` (the corrected input; a 5-port model, nodes setting 2 or 3 of them) | per-file save | `o-answers-2/out-o10/tree.xml` |
    | F6 | `o-answers-2/in-o14-models/` | per-file save of each tree | `o-answers-2/out-o14/tree.xml`, `o-answers-2/out-o14/unused.xml` |
    | F6 | `o-answers-2/in-o16-stamps/proj-stamp.btproj` (its `stamped.xml` carries an older stamp; target kept) | per-file save of each tree | `o-answers-2/out-o16b/stamped.xml`, `o-answers-2/out-o16b/ordered.xml` |
@@ -1062,7 +1085,7 @@ committed.
    | F8 | `o-answers-2/in-o14-models/`, `o-answers-2/in-o16-stamps/proj-stamp.btproj`, `o-answers-2/in-o12-v3/` (V3), `o-answers-2/out-o11-corrected/` (target 4.10) | project export, includes at the trees' last-saved locations (§3.3 rule 3) | `o-answers-2/out-o14-export/proj.btproj`, `o-answers-2/out-o16b-export/proj.btproj`, `o-answers-2/out-o12-export/proj.btproj`, `o-answers-2/out-o11/proj.btproj` |
    | F8 | `o-answers-2/in-o16-stamps/proj-411.btproj` (target switched to 4.11) | project export, as above | `o-answers-2/out-o16a/proj.btproj` |
    | F8 | `o-answers-3/in-o18-proj/` | project export, unmodified; and with one tree modified, its tree saved in place | `o-answers-3/out-o18-copy/`, `out-o18-only/`, `out-o18-open/`, `out-o18-mod/` (each `proj.btproj`, the same bytes) |
-   | F8 | `o-answers-3/in-o18-proj/` (the control), `o-answers-4/in-original/`, `in-no-abs/`, `in-no-abs-no-parent/` | project export, unmodified, from the O-18b capture layout: the third set under `o-fixtures-3/`, the fourth under `o-fixtures-4/`, and the first set's `in-o4-paths/abs.xml` under `o-fixtures/`, where `in-original`'s absolute include, published as a neutral path, is pointed | `o-answers-4/out-o18b-control/`, `out-o18b-original/`, `out-o18b-no-abs/`, `out-o18b-no-abs-no-parent/` (each `proj.btproj`) |
+   | F8 | `o-answers-3/in-o18-proj/` (the control), `o-answers-4/in-original/`, `in-no-abs/`, `in-no-abs-no-parent/` | project export, unmodified, from the O-18b capture layout as far as the written paths record it: the third set under `o-fixtures-3/` and the first set's `in-o4-paths/abs.xml` under `o-fixtures/`, where `in-original`'s absolute include, published as a neutral path, is pointed, each beside the fourth set's directory, whose name is not recorded | `o-answers-4/out-o18b-control/`, `out-o18b-original/`, `out-o18b-no-abs/`, `out-o18b-no-abs-no-parent/` (each `proj.btproj`) |
    | F9 | `o-answers-2/in-o13-escape/content.xml`, `two-trees-tab.xml`; `o-answers-2/out-o13-corrected/attr-escapes.xml`, `mixed-forms.xml`, `two-trees-blank.xml` | standalone save-as | the same names under `o-answers-2/out-o13/` |
    | F9 | `in-o5-single.xml` | standalone save-as | `out-o5/in-o5-single.xml` |
    | F9 | each `in-o9-awkward/<name>.xml` | standalone save-as | `in-o9-awkward/<name>-rt.xml` |
@@ -1083,7 +1106,7 @@ committed.
 | F5 | lossless save, compared with the input, over the awkward set; and a negative control: a fixture pair differing only by one substituted whitespace byte between attributes (space versus tab) must produce outputs that differ in exactly that byte, so a normalizing writer fails | byte-exact |
 | F6 | the F6 rows of the table above: reference-mode per-file save, compared with the reference's output | byte-exact |
 | F7 | the F7 row of the table above: V3-mode reference save | byte-exact |
-| F8 | the F8 rows of the table above: reference-mode export. The `o-answers-3/` and `o-answers-4/` rows are compared whole. The earlier sets' include lines point at copies (the first session) or at last-saved locations coppice cannot know (the second), so those rows are compared without their include lines, and the number of include lines is compared. No tree file is written, so none is compared; the first session's tree files are the F6 rows | byte-exact on what is compared |
+| F8 | the F8 rows of the table above: reference-mode export. The `o-answers-3/` and `o-answers-4/` rows are compared whole, except `out-o18b-original`, whose export coppice refuses for its include order: the refusal is checked, and each include line it would write is compared with the reference's, as a set. The earlier sets' include lines point at copies (the first session) or at last-saved locations coppice cannot know (the second), so those rows are compared without their include lines, and the number of include lines is compared. No tree file is written, so none is compared; the first session's tree files are the F6 rows | byte-exact on what is compared |
 | F9 | the F9 rows of the table above: reference-mode save-as, compared with the reference's output | byte-exact |
 | F11 | `FileLogger2` takes T0 privately at construction (BT 4.9.0 `src/loggers/bt_file_logger_v2.cpp:78,107`), so the harness records each transition's uid, status and **absolute** time in nanoseconds through a second, absolute-mode status logger on the same tree. Both loggers are notified with the same time point (BT 4.9.0 `src/tree_node.cpp:189`). The logger cuts T0 and each offset to microseconds separately (`T0 = floor(t0_ns/1000)`, offset `= floor((t_ns - t0_ns)/1000)`; lines 20-23, 78-81, 107), so an offset is not always the harness's absolute microseconds minus T0: it can be one less. coppice's decode must give the same XML, T0, uid and status as the file and the harness, and offsets for which one remainder `r` in 0–999 (`t0_ns = 1000·T0 + r`) explains every record | exact uid and status; offsets consistent with one remainder |
 | F12 | from scratch: coppice writes from the harness's XML and the harness's uids and statuses, with T0 and the offsets sliced from the `FileLogger2` file at the §4 offsets by the test itself (the harness cannot know the logger's private T0 to the nanosecond, so cannot compute exact offsets), with no record decoded by coppice's reader; the output must equal the `FileLogger2` file. Plus write-then-read | byte-exact |

@@ -362,15 +362,19 @@ fn export(project_path: &Path, output: &Path, rest: &[&str]) -> Outcome {
     let project = Project::load(project_path).map_err(|e| load_failure(&e))?;
     let absolute =
         std::path::absolute(output).map_err(|e| refused(format!("{}: {e}", output.display())))?;
-    let Some(directory) = absolute.parent().filter(|_| absolute.file_name().is_some()) else {
+    let Some(parent) = absolute.parent().filter(|_| absolute.file_name().is_some()) else {
         return Err(refused(format!(
             "{}: not a file name to write the project to",
             output.display()
         )));
     };
+    // The includes are written from the directory as it really is, so
+    // they lead to the files the export checked through any symbolic link.
+    let directory =
+        fs::canonicalize(parent).map_err(|e| refused(format!("{}: {e}", parent.display())))?;
     let documents = project.documents();
     let exported = project
-        .export_reference(directory, &o.writer())
+        .export_reference(&directory, &o.writer())
         .map_err(|diagnostics| {
             for pd in &diagnostics {
                 let d = &documents[pd.document];

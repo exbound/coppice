@@ -3,7 +3,7 @@
 //! reference writes an exported project.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Path};
 
 use crate::project::{Project, ProjectDiagnostic, written_form};
 use crate::reference::{
@@ -32,27 +32,8 @@ const PROJECT_STYLE: Style = Style {
     wrap: false,
 };
 
-/// `path` with `.` and `..` segments removed lexically, without following
-/// symbolic links (spec §3.3 rule 3). A `..` at the root stays at the
-/// root.
-fn normalize(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for c in path.components() {
-        match c {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if matches!(out.components().next_back(), Some(Component::Normal(_))) {
-                    out.pop();
-                }
-            }
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out
-}
-
-/// The path of `to` relative to the directory `from`, both absolute and
-/// normalized, written with `/`. `None` when the two do not share a root
+/// The path of `to` relative to the directory `from`, both canonical,
+/// written with `/`. `None` when the two do not share a root
 /// (another drive), or a segment is not UTF-8.
 fn relative(from: &Path, to: &Path) -> Option<String> {
     let from: Vec<Component> = from.components().collect();
@@ -81,7 +62,8 @@ impl Project {
     /// The project file the reference writes when this project is
     /// exported into `directory` (spec §3.3): the project file only, its
     /// includes rewritten relative to `directory` and pointing back at the
-    /// files they resolved to, in ascending order of those files' paths,
+    /// files they resolved to, in ascending order of those files' paths
+    /// where that order is settled (spec §3.3 rule 4),
     /// with the project file's own models, and in V3 mode the models the
     /// importer creates for the project's trees.
     ///
@@ -89,6 +71,10 @@ impl Project {
     /// the reference writer would refuse to save (§3.7); a model declared
     /// only in a tree file; and what the record does not cover in the
     /// project file itself. Nothing is written: the caller writes the text.
+    ///
+    /// `directory` is taken as canonical, as [`std::fs::canonicalize`]
+    /// gives it; the includes are written from there to each included
+    /// file's [`crate::ProjectDocument::canonical_path`].
     ///
     /// # Panics
     ///
@@ -294,39 +280,62 @@ impl Project {
         }
         for m in declared.values() {
             check_model(m, &mut here);
+            if m.kind == crate::tree::ModelKind::SubTree {
+                here.push(uncovered(
+                    m.offset,
+                    format!(
+                        "the SubTree model {} in a project file's block (spec §7, O-17 f)",
+                        m.id
+                    ),
+                ));
+            }
         }
 
-        // Includes (rules 3, 4).
+        // Includes (rules 3, 4). Each is written as the path from the
+        // destination to the file the loader opened for it, by its
+        // canonical identity, so the new project includes the file this
+        // export checked. The loader reached an include of the project
+        // file at its directory joined with the written path; an include
+        // with no document of its own there reached a file already loaded
+        // by another path: one file included twice, unless loading it
+        // failed, which is already a diagnostic.
         let base = project.path.parent().unwrap_or(&project.path);
-        // Every file the loader reached, by the path it reached it by. An
-        // include it did not load as a document of its own reached a file
-        // already loaded by another path (a symbolic link): one file
-        // included twice, unless loading it failed, which is already a
-        // diagnostic.
-        let reached: HashSet<PathBuf> = documents.iter().map(|d| normalize(&d.path)).collect();
-        let mut seen: HashSet<PathBuf> = HashSet::new();
-        let mut includes: Vec<(String, String)> = Vec::new();
+        let mut seen: HashSet<usize> = HashSet::new();
+        // (resolved path, written path, absolute in the source)
+        let mut includes: Vec<(String, String, bool)> = Vec::new();
         for include in tree.includes() {
             if include.path.is_empty() || include.ros_pkg.is_some() {
                 continue; // Already a diagnostic, or refused above.
             }
-            let resolved = normalize(&base.join(&include.path));
             let failed = refusals
                 .iter()
                 .any(|p| p.document == 0 && p.diagnostic.offset == include.offset);
-            if !seen.insert(resolved.clone()) || (!failed && !reached.contains(&resolved)) {
+            if failed {
+                continue;
+            }
+            let reached = base.join(&include.path);
+            let Some(index) = documents.iter().position(|d| d.path == reached) else {
                 here.push(uncovered(
                     include.offset,
                     format!(
-                        "a second include of {}, a file the project already includes",
-                        resolved.display()
+                        "a second include of {}: the project already includes that file by another path",
+                        reached.display()
                     ),
                 ));
                 continue;
+            };
+            let resolved = &documents[index].canonical_path;
+            if !seen.insert(index) {
+                here.push(uncovered(
+                    include.offset,
+                    format!("a second include of {}", resolved.display()),
+                ));
+                continue;
             }
-            let key = resolved.to_str().map(str::to_owned);
-            match (key, relative(&normalize(directory), &resolved)) {
-                (Some(key), Some(path)) => includes.push((key, path)),
+            match (resolved.to_str(), relative(directory, resolved)) {
+                (Some(key), Some(path)) => {
+                    includes.push((key.to_owned(), path, Path::new(&include.path).is_absolute()));
+                }
                 _ => here.push(uncovered(
                     include.offset,
                     format!(
@@ -337,7 +346,26 @@ impl Project {
                 )),
             }
         }
+        // Rule 4: the record does not settle the order. Write it only where
+        // the rules that fit the record agree: byte order on the resolved
+        // path, on the written path, and on the written path with the
+        // includes written absolute in the source last.
         includes.sort();
+        let by_written = |absolute_last: bool| {
+            let mut v: Vec<&(String, String, bool)> = includes.iter().collect();
+            v.sort_by(|a, b| {
+                let key = |i: &(String, String, bool)| (absolute_last && i.2, i.1.clone());
+                key(a).cmp(&key(b))
+            });
+            v.into_iter().map(|i| i.1.clone()).collect::<Vec<_>>()
+        };
+        let resolved_order: Vec<String> = includes.iter().map(|i| i.1.clone()).collect();
+        if by_written(false) != resolved_order || by_written(true) != resolved_order {
+            here.push(uncovered(
+                root.span.start,
+                "an include order the record does not settle: sorting on the resolved paths, on the written paths, and on the written paths with absolute includes last disagree (spec §3.3 rule 4)".to_owned(),
+            ));
+        }
 
         refusals.extend(here.into_iter().map(|d| at(0, d)));
         if !refusals.is_empty() {
@@ -359,7 +387,7 @@ impl Project {
             root_attrs.push(("project_name", name.to_owned()));
         }
         write_open(&mut out, 0, "root", &root_attrs, true, false);
-        for (_, path) in &includes {
+        for (_, path, _) in &includes {
             out.push_str("    <include path=\"");
             escape_into(&mut out, path);
             out.push_str("\"/>\n");
@@ -413,8 +441,14 @@ fn check_content(doc: &Document, top: &[&Node], here: &mut Vec<Diagnostic>) {
         match node {
             Node::Element(e) => {
                 check_values(e, here);
-                let below = text_counts && e.name != "TreeNodesModel";
-                stack.extend(e.children.iter().map(|c| (c, below)));
+                // The model entries' own text is the model check's.
+                let entries = e.name == "TreeNodesModel";
+                stack.extend(e.children.iter().map(|c| {
+                    (
+                        c,
+                        text_counts && !(entries && matches!(c, Node::Element(_))),
+                    )
+                }));
             }
             Node::Comment(s) if &doc.source()[s.clone()] != MODELS_COMMENT => {
                 here.push(uncovered(s.start, "a comment in a project file".to_owned()));
@@ -453,13 +487,5 @@ mod tests {
         assert_eq!(r("/x/in", "/x/in/sub/a.xml").as_deref(), Some("sub/a.xml"));
         assert_eq!(r("/x/a/b", "/y/c.xml").as_deref(), Some("../../../y/c.xml"));
         assert_eq!(r("/x", "/x"), None);
-    }
-
-    #[test]
-    fn normalizing_is_lexical() {
-        let n = |a: &str| normalize(Path::new(a));
-        assert_eq!(n("/x/in/../outside.xml"), PathBuf::from("/x/outside.xml"));
-        assert_eq!(n("/x/./a/./b.xml"), PathBuf::from("/x/a/b.xml"));
-        assert_eq!(n("/../a.xml"), PathBuf::from("/a.xml"));
     }
 }
