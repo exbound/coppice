@@ -1240,19 +1240,19 @@ fn export_takes_the_writer_options_but_not_reference() {
 fn export_follows_symbolic_links_to_the_files_it_checked() {
     use std::os::unix::fs::symlink;
     let dir = scratch("cli-export-links");
-    // `p/link` leads to `q/dir`, so `link/../t.xml` is `q/t.xml`, though
-    // read lexically it would be `p/t.xml`, which does not exist.
+    // `p/link` leads to `q`, so `link/t.xml` is `q/t.xml`, though read
+    // lexically it would be under `p`.
     fs::create_dir_all(dir.join("p")).unwrap();
-    fs::create_dir_all(dir.join("q/dir")).unwrap();
+    fs::create_dir_all(dir.join("q")).unwrap();
     fs::copy(
         fixture("reference/o-answers-3/in-o18-proj/tree-a.xml"),
         dir.join("q/t.xml"),
     )
     .unwrap();
-    symlink(dir.join("q/dir"), dir.join("p/link")).unwrap();
+    symlink(dir.join("q"), dir.join("p/link")).unwrap();
     fs::write(
         dir.join("p/proj.btproj"),
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<root BTCPP_format=\"4\" project_name=\"P\">\n  <include path=\"link/../t.xml\"/>\n</root>\n",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<root BTCPP_format=\"4\" project_name=\"P\">\n  <include path=\"link/t.xml\"/>\n</root>\n",
     )
     .unwrap();
     // The destination itself reached through a link: `p/out` leads to

@@ -548,8 +548,9 @@ lines excluded.
    There the include written `../../o-fixtures/in-o4-paths/abs.xml` comes
    last, though it sorts first on the written path. That include is
    absolute in the source, leaves the project's directory, and is the
-   only one with two leading `..` segments, so at least these rules fit
-   every export, all **HYPOTHESES**:
+   only one with two leading `..` segments. Every written path in the
+   record is lowercase, and none is ordered by a run of digits. So many
+   rules fit every export, all **HYPOTHESES**, among them:
    - ascending on the resolved absolute path. This fits only if the
      fourth set's own directory, whose name the record does not give,
      sorts below `o-fixtures/` byte for byte, as a name like
@@ -559,11 +560,24 @@ lines excluded.
    - ascending on the written path, with more leading `..` segments
      last;
    - ascending on the path as written in the source, with paths that
-     leave the project's directory (absolute, or starting `..`) last.
+     leave the project's directory (absolute, or starting with a `..`
+     segment) last;
+   - any of these compared byte for byte, with ASCII case folded, with
+     runs of digits compared by value, or by a locale's collation.
 
-   coppice writes the includes in an order only where all of these and
-   plain written-path order agree, and refuses the export otherwise
-   (§7, O-18c). The O-18b original export is such a case.
+   coppice writes an order only where these six agree: the
+   resolved-path order; the written-path order compared byte for byte,
+   with ASCII case folded, and with digit runs by value; the
+   written-path order (byte for byte) with absolute includes last, and
+   with more `..` segments last; and the source-path order (byte for
+   byte). Otherwise it refuses the export (§7, O-18c). The O-18b
+   original export is refused. So is an include path written with a `.`
+   segment or with a `..` after a name, since its source-path place is
+   not in the record. Locale collation, which can ignore punctuation,
+   is **not** checked, nor are combinations such as the source path
+   with case folded: where one of them would order the includes
+   differently, coppice's order is an unchecked **HYPOTHESIS**, as the
+   model sort key's case is (§3.2 rule 9).
 
 5. **Models** (answers O-6, O-12, O-14). The block holds **every** model
    the project file declares, used or not
@@ -586,7 +600,8 @@ the record gives no rule coppice refuses rather than guesses:
   (§2.3.1);
 - in V3 mode, two tree files for which the importer would create
   different models of one `ID`;
-- an include order rule 4 does not settle;
+- an include order rule 4 does not settle, and an include path with a
+  `.` segment or a `..` after a name;
 - in the project file:
   - a root attribute other than `BTCPP_format`, `BTCPP_version` and
     `project_name`, or no `project_name`;
@@ -1052,7 +1067,7 @@ public research record before it enters this spec (see `clean-room.md`).
 | O-7 | The reference's reconnect back-off after a publisher restart | F13 | a timing description; non-blocking (coppice's own policy stands) |
 | O-17 | Writer cases the fixtures do not cover: (a) which ports of a **built-in** node are written, in what order, and whether unset ones are written empty (e.g. `Sleep`, `Repeat`, `RetryUntilSuccessful`, `SubTree` with and without `_autoremap`); (b) attributes that are neither `name` nor a port: `ID` on the explicit `<Action ID="…">` form, `_skipIf` and the other reserved attributes, subtree remappings; (c) root attributes other than the format, version and project name, such as `main_tree_to_execute`; (d) `<include>` in a tree file; (e) a port's `default` attribute and description text in the written model block; (f) model selection for the explicit form and for subtree models; (g) whether a tag with one long attribute value wraps; (h) the V3-mode model importer's defaults beyond one node with one attribute, and which node types V3 mode treats as built-in; (i) whether a declared model that agrees with a built-in is refused; (j) a V4 save of a node whose declared model's ports, or `name`, are set out of order in the source; (k) whether the reference refuses an attribute that is not a port of a **declared** model; (l) the model block's sort key for IDs differing in case; (m) how `output_port` and `inout_port` rows are written in a model block | F6, F7, F9 | one saved input per case |
 | O-18, O-18b | answered (`dossiers/groot2-o-answers-3.md`, `dossiers/groot2-o-answers-4.md`): an export writes the project file only, includes rewritten relative to the destination; a ticked modified tree is saved in place | — | — |
-| O-18c | (a) What triggered the first session's copy-and-flatten export (answers O-2, O-4, O-6): all trees modified at once, the pre-filled destination, or the trees' last-saved locations (answers O-18b); not blocking, as coppice exports with no tree modified, which O-18b settles. (b) The include order (§3.3 rule 4): at least four rules fit the record; until settled, coppice refuses an export where they disagree | (a) none in v1 (an editor's export); (b) F8, partly | (a) the O-4 project exported with every tree modified, and with the pre-filled destination; (b) exports separating the four rules, such as a project in `/x/a` including `z.xml` and `../a.xml` (the source-path rule alone disagrees), and one including `z.xml` and `../../a.xml` (the depth and source rules disagree with the written and resolved orders) |
+| O-18c | (a) What triggered the first session's copy-and-flatten export (answers O-2, O-4, O-6): all trees modified at once, the pre-filled destination, or the trees' last-saved locations (answers O-18b); not blocking, as coppice exports with no tree modified, which O-18b settles. (b) The include order (§3.3 rule 4): many rules fit the record (resolved or written or source path; absolute or deeper includes last; byte, case-folded, natural or locale comparison); until settled, coppice refuses an export where the rules it checks disagree | (a) none in v1 (an editor's export); (b) F8, partly | (a) the O-4 project exported with every tree modified, and with the pre-filled destination; (b) exports separating the rules: a project in `/x/a` including `z.xml` and `../a.xml` (the source-path rule alone disagrees); one including `z.xml` and `../../a.xml` (depth and source against written and resolved); `a.xml` with `B.xml` (case); `t2.xml` with `t10.xml` (digit runs); `a-1/t.xml` with `a/z.xml` (locale collation ignoring punctuation) |
 
 ## 8. Compatibility oracle
 

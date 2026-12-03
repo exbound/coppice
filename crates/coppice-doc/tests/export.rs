@@ -466,6 +466,36 @@ fn an_include_order_the_record_does_not_settle_is_refused() {
         ),
         Err(vec![DiagnosticKind::NotInRecord])
     );
+    // Case and digit runs: byte order differs from case-folded and from
+    // natural order.
+    assert_eq!(
+        order(&[("a.xml", "/x/a/a.xml"), ("B.xml", "/x/a/B.xml")]),
+        Err(vec![DiagnosticKind::NotInRecord])
+    );
+    assert_eq!(
+        order(&[("t2.xml", "/x/a/t2.xml"), ("t10.xml", "/x/a/t10.xml")]),
+        Err(vec![DiagnosticKind::NotInRecord])
+    );
+    assert_eq!(
+        order(&[("t2.xml", "/x/a/t2.xml"), ("t3.xml", "/x/a/t3.xml")]).unwrap(),
+        [
+            "    <include path=\"../a/t2.xml\"/>",
+            "    <include path=\"../a/t3.xml\"/>"
+        ]
+    );
+    // A source path spelled with `.` or a `..` after a name.
+    for spelled in ["./../a.xml", "sub/../../a.xml", "./b.xml"] {
+        let file = if spelled == "./b.xml" {
+            "/x/a/b.xml"
+        } else {
+            "/x/a.xml"
+        };
+        assert_eq!(
+            order(&[("z.xml", "/x/a/z.xml"), (spelled, file)]),
+            Err(vec![DiagnosticKind::NotInRecord]),
+            "{spelled}"
+        );
+    }
     // ... and where it does come last, all the rules agree.
     assert_eq!(
         order(&[("/x/a/z.xml", "/x/a/z.xml"), ("b.xml", "/x/a/b.xml")]).unwrap(),
@@ -548,8 +578,8 @@ fn what_the_record_does_not_cover_is_refused() {
         "{inc}  <!-- Description of Node Models (used by Groot) -->\n"
     ));
     mem_export(&p, &t, &ReferenceOptions::default()).unwrap();
-    // One file included twice, by two spellings.
-    let p = project(&format!("{inc}  <include path=\"./t.xml\"/>\n"));
+    // One file included twice.
+    let p = project(&format!("{inc}{inc}"));
     let r = refused(&p, &t);
     assert_eq!(kinds(&r), [(0, not)]);
     assert!(r[0].2.contains("second include"), "{r:?}");

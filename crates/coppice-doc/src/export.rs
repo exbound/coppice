@@ -76,11 +76,49 @@ fn depth(path: &str) -> usize {
     path.split('/').take_while(|s| *s == "..").count()
 }
 
-/// Whether every include-order rule that fits the record (spec §3.3 rule
-/// 4) orders `includes`, sorted on the resolved path, the same way:
-/// ascending on the resolved path; on the written path; on the written
-/// path with includes absolute in the source last; on the written path
-/// with more leading `..` segments last; and on the source path with
+/// A natural-order key: each run of digits becomes `0`, its length (four
+/// digits) and its value without leading zeros, so runs compare by value
+/// while a digit still compares with any other character as in byte
+/// order (`0`–`9` are contiguous).
+fn natural(path: &str) -> String {
+    let mut out = String::new();
+    let mut chars = path.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c.is_ascii_digit() {
+            let mut run = String::from(c);
+            while let Some(d) = chars.next_if(char::is_ascii_digit) {
+                run.push(d);
+            }
+            let value = run.trim_start_matches('0');
+            out.push_str(&format!("0{:04}{value}", value.len()));
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Whether the source path is plain: absolute, or a run of leading `..`
+/// segments then names, with no `.` segment and no `..` after a name.
+fn plain(source: &str) -> bool {
+    let mut named = false;
+    Path::new(source).components().all(|c| match c {
+        Component::CurDir => false,
+        Component::ParentDir => !named,
+        Component::Normal(_) => {
+            named = true;
+            true
+        }
+        Component::RootDir | Component::Prefix(_) => true,
+    })
+}
+
+/// Whether every include-order rule spec §3.3 rule 4 checks orders
+/// `includes`, sorted on the resolved path, the same way: ascending on
+/// the resolved path; on the written path, byte for byte, ASCII case
+/// folded, and with digit runs compared by value; on the written path
+/// with includes absolute in the source last; on the written path with
+/// more leading `..` segments last; and on the (plain) source path with
 /// paths leaving the project's directory last.
 fn settled(includes: &[Placed]) -> bool {
     let resolved: Vec<&str> = includes.iter().map(|i| i.written.as_str()).collect();
@@ -92,9 +130,13 @@ fn settled(includes: &[Placed]) -> bool {
             .collect::<Vec<_>>()
     };
     let absolute = |i: &Placed| Path::new(&i.source).is_absolute();
-    let leaves = |i: &Placed| absolute(i) || i.source.starts_with("..");
-    let rules: [OrderKey; 4] = [
+    let leaves = |i: &Placed| {
+        absolute(i) || Path::new(&i.source).components().next() == Some(Component::ParentDir)
+    };
+    let rules: [OrderKey; 6] = [
         &|i| (0, i.written.clone()),
+        &|i| (0, i.written.to_ascii_lowercase()),
+        &|i| (0, natural(&i.written)),
         &|i| (usize::from(absolute(i)), i.written.clone()),
         &|i| (depth(&i.written), i.written.clone()),
         &|i| (usize::from(leaves(i)), i.source.clone()),
@@ -355,6 +397,16 @@ impl Project {
                 .iter()
                 .any(|p| p.document == 0 && p.diagnostic.offset == include.offset);
             if failed {
+                continue;
+            }
+            if !plain(&include.path) {
+                here.push(uncovered(
+                    include.offset,
+                    format!(
+                        "the include path {}, with a . segment or a .. after a name, whose place in the order is not in the record",
+                        include.path
+                    ),
+                ));
                 continue;
             }
             let reached = base.join(&include.path);
