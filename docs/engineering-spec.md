@@ -533,8 +533,10 @@ lines excluded.
    meets symbolic links is not in the record. coppice writes the path
    from the destination directory to the file the loader opened, both
    as the file system resolves them (canonical paths), so the new
-   project includes the very file the export checked. The written
-   separator is `/`. Both are coppice's choices.
+   project includes the very file the export checked. An include of a
+   symbolic link is therefore written as the path to its target, where
+   the reference may write the link. The written separator is `/`. Both
+   are coppice's choices.
 
    In the second set, the includes point at the trees' **last-saved**
    locations, which the session had moved by saving each tree elsewhere
@@ -543,20 +545,26 @@ lines excluded.
 4. **Include order: sorted, by a rule the record does not settle.**
    Every project-file-only export is ascending in byte order on the
    written path, except `o-answers-4/out-o18b-original/proj.btproj`.
-   There the include written `../../o-fixtures/in-o4-paths/abs.xml`,
-   absolute in the source, comes last, though it sorts first on the
-   written path. Two rules fit every export, and both are
-   **HYPOTHESES**:
+   There the include written `../../o-fixtures/in-o4-paths/abs.xml` comes
+   last, though it sorts first on the written path. That include is
+   absolute in the source, leaves the project's directory, and is the
+   only one with two leading `..` segments, so at least these rules fit
+   every export, all **HYPOTHESES**:
    - ascending on the resolved absolute path. This fits only if the
      fourth set's own directory, whose name the record does not give,
      sorts below `o-fixtures/` byte for byte, as a name like
      `o-fixtures-4` would;
    - ascending on the written path, with the includes absolute in the
-     source last.
+     source last;
+   - ascending on the written path, with more leading `..` segments
+     last;
+   - ascending on the path as written in the source, with paths that
+     leave the project's directory (absolute, or starting `..`) last.
 
-   coppice writes the includes in byte order where these orders and
-   plain written-path order all agree, and refuses the export where
-   they do not (§7, O-18c). The O-18b original export is such a case.
+   coppice writes the includes in an order only where all of these and
+   plain written-path order agree, and refuses the export otherwise
+   (§7, O-18c). The O-18b original export is such a case.
+
 5. **Models** (answers O-6, O-12, O-14). The block holds **every** model
    the project file declares, used or not
    (`o-answers-2/out-o14-export/proj.btproj`), laid out as in §3.2
@@ -1044,7 +1052,7 @@ public research record before it enters this spec (see `clean-room.md`).
 | O-7 | The reference's reconnect back-off after a publisher restart | F13 | a timing description; non-blocking (coppice's own policy stands) |
 | O-17 | Writer cases the fixtures do not cover: (a) which ports of a **built-in** node are written, in what order, and whether unset ones are written empty (e.g. `Sleep`, `Repeat`, `RetryUntilSuccessful`, `SubTree` with and without `_autoremap`); (b) attributes that are neither `name` nor a port: `ID` on the explicit `<Action ID="…">` form, `_skipIf` and the other reserved attributes, subtree remappings; (c) root attributes other than the format, version and project name, such as `main_tree_to_execute`; (d) `<include>` in a tree file; (e) a port's `default` attribute and description text in the written model block; (f) model selection for the explicit form and for subtree models; (g) whether a tag with one long attribute value wraps; (h) the V3-mode model importer's defaults beyond one node with one attribute, and which node types V3 mode treats as built-in; (i) whether a declared model that agrees with a built-in is refused; (j) a V4 save of a node whose declared model's ports, or `name`, are set out of order in the source; (k) whether the reference refuses an attribute that is not a port of a **declared** model; (l) the model block's sort key for IDs differing in case; (m) how `output_port` and `inout_port` rows are written in a model block | F6, F7, F9 | one saved input per case |
 | O-18, O-18b | answered (`dossiers/groot2-o-answers-3.md`, `dossiers/groot2-o-answers-4.md`): an export writes the project file only, includes rewritten relative to the destination; a ticked modified tree is saved in place | — | — |
-| O-18c | (a) What triggered the first session's copy-and-flatten export (answers O-2, O-4, O-6): all trees modified at once, the pre-filled destination, or the trees' last-saved locations (answers O-18b); not blocking, as coppice exports with no tree modified, which O-18b settles. (b) The include order (§3.3 rule 4): resolved absolute path, or written path with absolute includes last; until settled, coppice refuses an export where they disagree | (a) none in v1 (an editor's export); (b) F8, partly | (a) the O-4 project exported with every tree modified, and with the pre-filled destination; (b) one export whose includes resolve in one order and are written in the other, with no absolute include, and the capture layout of the O-18b original export |
+| O-18c | (a) What triggered the first session's copy-and-flatten export (answers O-2, O-4, O-6): all trees modified at once, the pre-filled destination, or the trees' last-saved locations (answers O-18b); not blocking, as coppice exports with no tree modified, which O-18b settles. (b) The include order (§3.3 rule 4): at least four rules fit the record; until settled, coppice refuses an export where they disagree | (a) none in v1 (an editor's export); (b) F8, partly | (a) the O-4 project exported with every tree modified, and with the pre-filled destination; (b) exports separating the four rules, such as a project in `/x/a` including `z.xml` and `../a.xml` (the source-path rule alone disagrees), and one including `z.xml` and `../../a.xml` (the depth and source rules disagree with the written and resolved orders) |
 
 ## 8. Compatibility oracle
 

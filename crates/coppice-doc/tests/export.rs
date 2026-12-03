@@ -247,7 +247,7 @@ fn f8_notes_say_what_the_reference_would_have_prompted() {
     let p = Project::load(&f.join("o-answers/in-o2-diff-corrected/proj.btproj")).unwrap();
     let e = p
         .export_reference(
-            &f.join("o-answers/out-o2-diff"),
+            &real(&f.join("o-answers/out-o2-diff")),
             &ReferenceOptions::default(),
         )
         .unwrap();
@@ -264,7 +264,7 @@ fn f8_notes_say_what_the_reference_would_have_prompted() {
         ..ReferenceOptions::default()
     };
     let e = p
-        .export_reference(&f.join("o-answers-2/out-o12-export"), &v3)
+        .export_reference(&real(&f.join("o-answers-2/out-o12-export")), &v3)
         .unwrap();
     let kinds: Vec<_> = e
         .notes
@@ -364,6 +364,15 @@ fn a_plain_project_exports() {
 /// Export a project at `/x/a/proj.btproj` with `includes` (written
 /// path, file path) to `/x/out`.
 fn order(includes: &[(&str, &str)]) -> Result<Vec<String>, Vec<DiagnosticKind>> {
+    order_at("/x/a", "/x/out", includes)
+}
+
+/// Export a project at `<project>/proj.btproj` to `destination`.
+fn order_at(
+    project: &str,
+    destination: &str,
+    includes: &[(&str, &str)],
+) -> Result<Vec<String>, Vec<DiagnosticKind>> {
     let lines: String = includes
         .iter()
         .map(|(w, _)| format!("  <include path=\"{w}\"/>\n"))
@@ -372,13 +381,14 @@ fn order(includes: &[(&str, &str)]) -> Result<Vec<String>, Vec<DiagnosticKind>> 
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<root BTCPP_format=\"4\" project_name=\"P\">\n{lines}</root>\n"
     );
     let mut files: HashMap<PathBuf, Vec<u8>> = HashMap::new();
-    files.insert(PathBuf::from("/x/a/proj.btproj"), proj.into_bytes());
+    let start = format!("{project}/proj.btproj");
+    files.insert(PathBuf::from(&start), proj.into_bytes());
     for (i, (_, file)) in includes.iter().enumerate() {
         let tree = TREE.replace("\"T\"", &format!("\"T{i}\""));
         files.insert(PathBuf::from(file), tree.into_bytes());
     }
-    let p = Project::load_from(Path::new("/x/a/proj.btproj"), &mut Mem(files)).unwrap();
-    p.export_reference(Path::new("/x/out"), &ReferenceOptions::default())
+    let p = Project::load_from(Path::new(&start), &mut Mem(files)).unwrap();
+    p.export_reference(Path::new(destination), &ReferenceOptions::default())
         .map(|e| {
             e.text
                 .lines()
@@ -415,7 +425,48 @@ fn an_include_order_the_record_does_not_settle_is_refused() {
         order(&[("/x/a/b.xml", "/x/a/b.xml"), ("z.xml", "/x/a/z.xml")]),
         Err(vec![DiagnosticKind::NotInRecord])
     );
-    // ... and where it does come last, all three agree.
+    // Neither absolute: written and resolved orders put ../../a.xml
+    // first, but the record's one `../../` include was written last.
+    assert_eq!(
+        order(&[("z.xml", "/x/a/z.xml"), ("../../a.xml", "/a.xml")]),
+        Err(vec![DiagnosticKind::NotInRecord])
+    );
+    // One depth, no absolute include: the written (and resolved) order
+    // puts ../a.xml first, but on the source path the include leaving the
+    // project's directory comes last.
+    assert_eq!(
+        order(&[("z.xml", "/x/a/z.xml"), ("../a.xml", "/x/a.xml")]),
+        Err(vec![DiagnosticKind::NotInRecord])
+    );
+    // Each rule alone disagreeing (spec §3.3 rule 4). The written path
+    // alone: `../../y/b.xml` sorts before `../a/sub/t.xml`, while the
+    // resolved path, depth and source put the absolute include last.
+    assert_eq!(
+        order(&[("sub/t.xml", "/x/a/sub/t.xml"), ("/y/b.xml", "/y/b.xml")]),
+        Err(vec![DiagnosticKind::NotInRecord])
+    );
+    // Depth alone: exported into a directory inside the project,
+    // `b.xml` (no `..`) follows `../a.xml` on every other rule.
+    assert_eq!(
+        order_at(
+            "/x/a",
+            "/x/a/out",
+            &[("a.xml", "/x/a/a.xml"), ("out/b.xml", "/x/a/out/b.xml")]
+        ),
+        Err(vec![DiagnosticKind::NotInRecord])
+    );
+    // The resolved path alone: `../-a/z.xml` sorts before `../../q.xml`
+    // ('-' < '.'), as depth and source agree, but `/q.xml` sorts before
+    // `/x/-a/z.xml`.
+    assert_eq!(
+        order_at(
+            "/x/-a",
+            "/x/out",
+            &[("z.xml", "/x/-a/z.xml"), ("../../q.xml", "/q.xml")]
+        ),
+        Err(vec![DiagnosticKind::NotInRecord])
+    );
+    // ... and where it does come last, all the rules agree.
     assert_eq!(
         order(&[("/x/a/z.xml", "/x/a/z.xml"), ("b.xml", "/x/a/b.xml")]).unwrap(),
         [
@@ -509,6 +560,14 @@ fn what_the_record_does_not_cover_is_refused() {
     assert!(r[0].2.contains("second include"), "{r:?}");
     // A tab in a value.
     let p = project(inc).replace("project_name=\"P\"", "project_name=\"a&#9;b\"");
+    assert_eq!(kinds(&refused(&p, &t)), [(0, not)]);
+    // A byte-order mark, and a processing instruction before the root and
+    // inside it.
+    let p = format!("\u{feff}{}", project(inc));
+    assert_eq!(kinds(&refused(&p, &t)), [(0, not)]);
+    let p = project(inc).replace("<root", "<?pi x?>\n<root");
+    assert_eq!(kinds(&refused(&p, &t)), [(0, not)]);
+    let p = project(&format!("{inc}  <?pi x?>\n"));
     assert_eq!(kinds(&refused(&p, &t)), [(0, not)]);
     // DOCTYPE, CDATA, and text outside an element, at the root and
     // directly inside the model block.

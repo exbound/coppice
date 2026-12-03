@@ -58,6 +58,50 @@ fn relative(from: &Path, to: &Path) -> Option<String> {
     Some(parts.join("/"))
 }
 
+/// One include of the project file, as the export would write it.
+struct Placed {
+    /// The canonical path of the file it loaded.
+    resolved: String,
+    /// The path written, relative to the destination.
+    written: String,
+    /// The path in the source project file.
+    source: String,
+}
+
+/// A sort key for one include-order rule.
+type OrderKey<'a> = &'a dyn Fn(&Placed) -> (usize, String);
+
+/// Leading `..` segments of a relative path.
+fn depth(path: &str) -> usize {
+    path.split('/').take_while(|s| *s == "..").count()
+}
+
+/// Whether every include-order rule that fits the record (spec §3.3 rule
+/// 4) orders `includes`, sorted on the resolved path, the same way:
+/// ascending on the resolved path; on the written path; on the written
+/// path with includes absolute in the source last; on the written path
+/// with more leading `..` segments last; and on the source path with
+/// paths leaving the project's directory last.
+fn settled(includes: &[Placed]) -> bool {
+    let resolved: Vec<&str> = includes.iter().map(|i| i.written.as_str()).collect();
+    let by = |key: OrderKey| {
+        let mut v: Vec<&Placed> = includes.iter().collect();
+        v.sort_by_key(|i| key(i));
+        v.into_iter()
+            .map(|i| i.written.as_str())
+            .collect::<Vec<_>>()
+    };
+    let absolute = |i: &Placed| Path::new(&i.source).is_absolute();
+    let leaves = |i: &Placed| absolute(i) || i.source.starts_with("..");
+    let rules: [OrderKey; 4] = [
+        &|i| (0, i.written.clone()),
+        &|i| (usize::from(absolute(i)), i.written.clone()),
+        &|i| (depth(&i.written), i.written.clone()),
+        &|i| (usize::from(leaves(i)), i.source.clone()),
+    ];
+    rules.iter().all(|rule| by(rule) == resolved)
+}
+
 impl Project {
     /// The project file the reference writes when this project is
     /// exported into `directory` (spec §3.3): the project file only, its
@@ -78,15 +122,18 @@ impl Project {
     ///
     /// # Panics
     ///
-    /// If `directory` is not absolute.
+    /// If `directory` is not absolute, or has a `.` or `..` segment.
     pub fn export_reference(
         &self,
         directory: &Path,
         options: &ReferenceOptions,
     ) -> Result<Exported, Vec<ProjectDiagnostic>> {
         assert!(
-            directory.is_absolute(),
-            "the export directory must be absolute"
+            directory.is_absolute()
+                && directory
+                    .components()
+                    .all(|c| !matches!(c, Component::CurDir | Component::ParentDir)),
+            "the export directory must be absolute, without . or .. segments"
         );
         let documents = self.documents();
         let mut refusals: Vec<ProjectDiagnostic> = self.diagnostics();
@@ -176,9 +223,7 @@ impl Project {
         for node in doc.nodes() {
             match node {
                 Node::DocType(s) => here.push(uncovered(s.start, "a DOCTYPE".to_owned())),
-                Node::ProcessingInstruction(s) => {
-                    here.push(uncovered(s.start, "a processing instruction".to_owned()));
-                }
+                // A processing instruction is refused by `check_content`.
                 Node::ByteOrderMark(s) => {
                     here.push(uncovered(s.start, "a byte-order mark".to_owned()));
                 }
@@ -301,8 +346,7 @@ impl Project {
         // failed, which is already a diagnostic.
         let base = project.path.parent().unwrap_or(&project.path);
         let mut seen: HashSet<usize> = HashSet::new();
-        // (resolved path, written path, absolute in the source)
-        let mut includes: Vec<(String, String, bool)> = Vec::new();
+        let mut includes: Vec<Placed> = Vec::new();
         for include in tree.includes() {
             if include.path.is_empty() || include.ros_pkg.is_some() {
                 continue; // Already a diagnostic, or refused above.
@@ -334,7 +378,11 @@ impl Project {
             }
             match (resolved.to_str(), relative(directory, resolved)) {
                 (Some(key), Some(path)) => {
-                    includes.push((key.to_owned(), path, Path::new(&include.path).is_absolute()));
+                    includes.push(Placed {
+                        resolved: key.to_owned(),
+                        written: path,
+                        source: include.path.clone(),
+                    });
                 }
                 _ => here.push(uncovered(
                     include.offset,
@@ -347,23 +395,12 @@ impl Project {
             }
         }
         // Rule 4: the record does not settle the order. Write it only where
-        // the rules that fit the record agree: byte order on the resolved
-        // path, on the written path, and on the written path with the
-        // includes written absolute in the source last.
-        includes.sort();
-        let by_written = |absolute_last: bool| {
-            let mut v: Vec<&(String, String, bool)> = includes.iter().collect();
-            v.sort_by(|a, b| {
-                let key = |i: &(String, String, bool)| (absolute_last && i.2, i.1.clone());
-                key(a).cmp(&key(b))
-            });
-            v.into_iter().map(|i| i.1.clone()).collect::<Vec<_>>()
-        };
-        let resolved_order: Vec<String> = includes.iter().map(|i| i.1.clone()).collect();
-        if by_written(false) != resolved_order || by_written(true) != resolved_order {
+        // every rule that fits the record gives the same one.
+        includes.sort_by(|a, b| a.resolved.cmp(&b.resolved));
+        if !settled(&includes) {
             here.push(uncovered(
                 root.span.start,
-                "an include order the record does not settle: sorting on the resolved paths, on the written paths, and on the written paths with absolute includes last disagree (spec §3.3 rule 4)".to_owned(),
+                "an include order the record does not settle: the rules that fit the record order these includes differently (spec §3.3 rule 4)".to_owned(),
             ));
         }
 
@@ -387,9 +424,9 @@ impl Project {
             root_attrs.push(("project_name", name.to_owned()));
         }
         write_open(&mut out, 0, "root", &root_attrs, true, false);
-        for (_, path, _) in &includes {
+        for include in &includes {
             out.push_str("    <include path=\"");
-            escape_into(&mut out, path);
+            escape_into(&mut out, &include.written);
             out.push_str("\"/>\n");
         }
         out.push_str("    ");
