@@ -565,15 +565,16 @@ lines excluded.
    - any of these compared byte for byte, with ASCII case folded, with
      runs of digits compared by value, or by a locale's collation.
 
-   coppice writes an order only where these six agree: the
-   resolved-path order; the written-path order compared byte for byte,
-   with ASCII case folded, and with digit runs by value; the
-   written-path order (byte for byte) with absolute includes last, and
-   with more `..` segments last; and the source-path order (byte for
-   byte). Otherwise it refuses the export (§7, O-18c). The O-18b
+   coppice writes an order only where six rules give the resolved-path
+   order: the written-path order compared byte for byte, with ASCII
+   case folded, and with digit runs by value; the written-path order
+   (byte for byte) with absolute includes last, and with more `..`
+   segments last; and the source-path order (byte for byte). Two
+   includes that tie with case folded (`A.xml`, `a.xml`) or with digit
+   runs by value (`t1.xml`, `t01.xml`) also make the order unsettled. Otherwise it refuses the export (§7, O-18c). The O-18b
    original export is refused. So is an include path written with a `.`
-   segment or with a `..` after a name, since its source-path place is
-   not in the record. Locale collation, which can ignore punctuation,
+   or empty segment (`sub/./t.xml`, `sub//t.xml`) or with a `..` after
+   a name, since its source-path place is not in the record. Locale collation, which can ignore punctuation,
    is **not** checked, nor are combinations such as the source path
    with case folded: where one of them would order the includes
    differently, coppice's order is an unchecked **HYPOTHESIS**, as the
@@ -601,7 +602,7 @@ the record gives no rule coppice refuses rather than guesses:
 - in V3 mode, two tree files for which the importer would create
   different models of one `ID`;
 - an include order rule 4 does not settle, and an include path with a
-  `.` segment or a `..` after a name;
+  `.` or empty segment or a `..` after a name;
 - in the project file:
   - a root attribute other than `BTCPP_format`, `BTCPP_version` and
     `project_name`, or no `project_name`;

@@ -483,12 +483,27 @@ fn an_include_order_the_record_does_not_settle_is_refused() {
             "    <include path=\"../a/t3.xml\"/>"
         ]
     );
+    // Ties under case folding and under numeric comparison.
+    assert_eq!(
+        order(&[("a.xml", "/x/a/a.xml"), ("A.xml", "/x/a/A.xml")]),
+        Err(vec![DiagnosticKind::NotInRecord])
+    );
+    assert_eq!(
+        order(&[("t1.xml", "/x/a/t1.xml"), ("t01.xml", "/x/a/t01.xml")]),
+        Err(vec![DiagnosticKind::NotInRecord])
+    );
     // A source path spelled with `.` or a `..` after a name.
-    for spelled in ["./../a.xml", "sub/../../a.xml", "./b.xml"] {
-        let file = if spelled == "./b.xml" {
-            "/x/a/b.xml"
-        } else {
-            "/x/a.xml"
+    for spelled in [
+        "./../a.xml",
+        "sub/../../a.xml",
+        "./b.xml",
+        "sub/./b.xml",
+        "sub//b.xml",
+    ] {
+        let file = match spelled {
+            "./b.xml" => "/x/a/b.xml",
+            "sub/./b.xml" | "sub//b.xml" => "/x/a/sub/b.xml",
+            _ => "/x/a.xml",
         };
         assert_eq!(
             order(&[("z.xml", "/x/a/z.xml"), (spelled, file)]),

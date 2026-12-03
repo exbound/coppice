@@ -79,7 +79,8 @@ fn depth(path: &str) -> usize {
 /// A natural-order key: each run of digits becomes `0`, its length (four
 /// digits) and its value without leading zeros, so runs compare by value
 /// while a digit still compares with any other character as in byte
-/// order (`0`–`9` are contiguous).
+/// order (`0`–`9` are contiguous). The length takes twenty digits, so no
+/// run a `usize` can count overflows it.
 fn natural(path: &str) -> String {
     let mut out = String::new();
     let mut chars = path.chars().peekable();
@@ -90,7 +91,7 @@ fn natural(path: &str) -> String {
                 run.push(d);
             }
             let value = run.trim_start_matches('0');
-            out.push_str(&format!("0{:04}{value}", value.len()));
+            out.push_str(&format!("0{:020}{value}", value.len()));
         } else {
             out.push(c);
         }
@@ -98,22 +99,31 @@ fn natural(path: &str) -> String {
     out
 }
 
-/// Whether the source path is plain: absolute, or a run of leading `..`
-/// segments then names, with no `.` segment and no `..` after a name.
+/// Whether the source path is plain, read from its text: absolute, or a
+/// run of leading `..` segments then names, with no `.` or empty segment
+/// and no `..` after a name. The text is split on `/` (and on `\\` where
+/// that is a separator), not through [`Path::components`], which drops
+/// `.` and empty segments.
 fn plain(source: &str) -> bool {
+    let absolute = Path::new(source).is_absolute();
+    let mut segments: Vec<&str> = source.split(std::path::is_separator).collect();
+    if absolute {
+        // The root's own empty segment, or a Windows prefix such as `C:`.
+        segments.remove(0);
+    }
     let mut named = false;
-    Path::new(source).components().all(|c| match c {
-        Component::CurDir => false,
-        Component::ParentDir => !named,
-        Component::Normal(_) => {
+    segments.iter().all(|s| match *s {
+        "" | "." => false,
+        ".." => !named,
+        _ => {
             named = true;
             true
         }
-        Component::RootDir | Component::Prefix(_) => true,
     })
 }
 
-/// Whether every include-order rule spec §3.3 rule 4 checks orders
+/// Whether every include-order rule spec §3.3 rule 4 checks, none of them
+/// tying two includes, orders
 /// `includes`, sorted on the resolved path, the same way: ascending on
 /// the resolved path; on the written path, byte for byte, ASCII case
 /// folded, and with digit runs compared by value; on the written path
@@ -141,7 +151,16 @@ fn settled(includes: &[Placed]) -> bool {
         &|i| (depth(&i.written), i.written.clone()),
         &|i| (usize::from(leaves(i)), i.source.clone()),
     ];
+    // A rule under which two includes tie has no order for them: the
+    // folded and numeric comparisons tie where byte order does not.
+    let ties = |key: fn(&str) -> String| {
+        let mut keys: Vec<String> = includes.iter().map(|i| key(&i.written)).collect();
+        keys.sort();
+        keys.windows(2).any(|w| w[0] == w[1])
+    };
     rules.iter().all(|rule| by(rule) == resolved)
+        && !ties(|w| w.to_ascii_lowercase())
+        && !ties(natural)
 }
 
 impl Project {
