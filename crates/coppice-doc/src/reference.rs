@@ -16,7 +16,7 @@ use crate::{Document, Element, Node};
 
 /// The comment the reference writes before the model block (spec §3.2
 /// rule 4). A file-format element, written in reference mode only.
-const MODELS_COMMENT: &str = "<!-- Description of Node Models (used by Groot) -->";
+pub(crate) const MODELS_COMMENT: &str = "<!-- Description of Node Models (used by Groot) -->";
 
 /// The dialect mode the reference writer runs in (spec §2.5, §3.5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -64,6 +64,8 @@ pub struct Written {
     /// The `ID`s of the models written into the model block, sorted: the
     /// declared models the tree uses, and any the V3 importer created.
     pub models: Vec<String>,
+    /// The models the V3 importer created, as written (spec §3.5).
+    pub(crate) created: Vec<NodeModel>,
 }
 
 /// The V3-mode node types the record shows getting no model (spec §3.5).
@@ -350,7 +352,7 @@ pub(crate) fn write_parts(
     if let Some(v) = &stamp {
         root_attrs.push(("BTCPP_version", v.clone()));
     }
-    write_open(&mut out, 0, "root", &root_attrs, true);
+    write_open(&mut out, 0, "root", &root_attrs, true, true);
     for (i, t) in trees.iter().enumerate() {
         if i > 0 {
             out.push('\n');
@@ -366,7 +368,7 @@ pub(crate) fn write_parts(
     } else {
         out.push_str("  <TreeNodesModel>\n");
         for m in used.values() {
-            write_model(&mut out, 4, m);
+            write_model(&mut out, 4, m, TREE_STYLE);
         }
         out.push_str("  </TreeNodesModel>\n");
     }
@@ -386,21 +388,27 @@ pub(crate) fn write_parts(
         });
     }
     notes.sort_by_key(|d| d.offset);
+    let created = used
+        .values()
+        .filter(|m| !lookup.contains_key(m.id.as_str()))
+        .cloned()
+        .collect();
     Ok(Written {
         text: out,
         notes,
         models: used.keys().cloned().collect(),
+        created,
     })
 }
 
-enum StampChange {
+pub(crate) enum StampChange {
     Added,
     Kept,
     Raised(String),
 }
 
 /// Compare a source stamp with the target (spec §3.2, *Version stamp*).
-fn stamp_order(
+pub(crate) fn stamp_order(
     source: Option<&str>,
     target: &str,
 ) -> Result<StampChange, (DiagnosticKind, String)> {
@@ -439,7 +447,7 @@ fn parse_version(v: &str) -> Option<(u32, u32)> {
     Some((major.parse().ok()?, minor.parse().ok()?))
 }
 
-fn uncovered(offset: usize, what: String) -> Diagnostic {
+pub(crate) fn uncovered(offset: usize, what: String) -> Diagnostic {
     Diagnostic {
         kind: DiagnosticKind::NotInRecord,
         offset,
@@ -855,7 +863,7 @@ fn write_element(
         }
         let attrs = attributes_of(e, indent == top_indent, lookup, options, used);
         let children: Vec<&Element> = e.child_elements().collect();
-        write_open(out, indent, &e.name, &attrs, !children.is_empty());
+        write_open(out, indent, &e.name, &attrs, !children.is_empty(), true);
         if !children.is_empty() {
             stack.push((e, indent, true));
             for c in children.iter().rev() {
@@ -908,8 +916,22 @@ fn attributes_of(
     out
 }
 
+/// How a file's lines are laid out: the indent per level, and whether a
+/// tag with two or more attributes wraps (rule 7).
+#[derive(Clone, Copy)]
+pub(crate) struct Style {
+    pub(crate) step: usize,
+    pub(crate) wrap: bool,
+}
+
+/// A tree file (spec §3.2 rules 3, 7).
+const TREE_STYLE: Style = Style {
+    step: 2,
+    wrap: true,
+};
+
 /// Write one model entry at `indent` (rule 9).
-fn write_model(out: &mut String, indent: usize, m: &NodeModel) {
+pub(crate) fn write_model(out: &mut String, indent: usize, m: &NodeModel, style: Style) {
     let kind = match m.kind {
         ModelKind::Action => "Action",
         ModelKind::Condition => "Condition",
@@ -921,7 +943,7 @@ fn write_model(out: &mut String, indent: usize, m: &NodeModel) {
     if m.editable {
         attrs.push(("editable", "true".to_owned()));
     }
-    write_open(out, indent, kind, &attrs, !m.ports.is_empty());
+    write_open(out, indent, kind, &attrs, !m.ports.is_empty(), style.wrap);
     if m.ports.is_empty() {
         return;
     }
@@ -935,7 +957,7 @@ fn write_model(out: &mut String, indent: usize, m: &NodeModel) {
         if let Some(t) = &p.type_name {
             pa.push(("type", t.clone()));
         }
-        write_open(out, indent + 2, tag, &pa, false);
+        write_open(out, indent + style.step, tag, &pa, false, style.wrap);
     }
     push_indent(out, indent);
     out.push_str("</");
@@ -943,21 +965,23 @@ fn write_model(out: &mut String, indent: usize, m: &NodeModel) {
     out.push_str(">\n");
 }
 
-/// Write a start tag (self-closing when `open` is false) at `indent`, one
-/// attribute per line when there are two or more (rule 7).
-fn write_open<S: AsRef<str>>(
+/// Write a start tag (self-closing when `open` is false) at `indent`; when
+/// `wrap` is set, one attribute per line when there are two or more (rule
+/// 7).
+pub(crate) fn write_open<S: AsRef<str>>(
     out: &mut String,
     indent: usize,
     name: &str,
     attrs: &[(S, String)],
     open: bool,
+    wrap: bool,
 ) {
     push_indent(out, indent);
     out.push('<');
     out.push_str(name);
     let column = indent + 1 + name.len() + 1;
     for (i, (k, v)) in attrs.iter().enumerate() {
-        if i == 0 {
+        if i == 0 || !wrap {
             out.push(' ');
         } else {
             out.push('\n');
@@ -976,7 +1000,7 @@ fn push_indent(out: &mut String, n: usize) {
 }
 
 /// Attribute value escaping (rule 5).
-fn escape_into(out: &mut String, v: &str) {
+pub(crate) fn escape_into(out: &mut String, v: &str) {
     for c in v.chars() {
         match c {
             '&' => out.push_str("&amp;"),

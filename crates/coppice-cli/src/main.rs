@@ -21,6 +21,7 @@ const USAGE: &str = "usage: coppice --version
        coppice check <file>
        coppice save-as <input> <output> [--reference [--v3] [--target <version>]]
        coppice save <tree-file> --reference [--project <project-file>] [--v3] [--target <version>]
+       coppice export <project-file> <new-project-file> [--v3] [--target <version>]
        coppice log dump <file.btlog>
        coppice log xml <file.btlog>
        coppice log write <tree.xml> <records> <file.btlog>";
@@ -97,7 +98,7 @@ fn run(args: &[&str]) -> Outcome {
     // whose name starts with `-` can be named as `./-name`.
     let operands = match args {
         ["check" | "save", file, ..] => vec![*file],
-        ["save-as", input, output, ..] => vec![*input, *output],
+        ["save-as" | "export", input, output, ..] => vec![*input, *output],
         ["log", "dump" | "xml", file] => vec![*file],
         ["log", "write", xml, records, output] => vec![*xml, *records, *output],
         _ => Vec::new(),
@@ -116,6 +117,9 @@ fn run(args: &[&str]) -> Outcome {
         ["check", file] => check(Path::new(file)),
         ["save-as", input, output, rest @ ..] => save_as(Path::new(input), Path::new(output), rest),
         ["save", file, rest @ ..] => save(Path::new(file), rest),
+        ["export", project, output, rest @ ..] => {
+            export(Path::new(project), Path::new(output), rest)
+        }
         ["log", "dump", file] => log_dump(Path::new(file)),
         ["log", "xml", file] => log_xml(Path::new(file)),
         ["log", "write", xml, records, output] => {
@@ -208,9 +212,22 @@ impl Options {
 }
 
 /// Parses the options after a verb's operands. Every option may appear
-/// once; an option's value may not be empty or start with `-`.
+/// once; an option's value may not be empty or start with `-`. For a verb
+/// that only writes reference output (`export`), `--reference` is implied
+/// and not accepted.
 fn options(rest: &[&str], project_allowed: bool) -> Result<Options, Failure> {
-    let mut o = Options::default();
+    options_for(rest, project_allowed, false)
+}
+
+fn options_for(
+    rest: &[&str],
+    project_allowed: bool,
+    reference_only: bool,
+) -> Result<Options, Failure> {
+    let mut o = Options {
+        reference: reference_only,
+        ..Options::default()
+    };
     let mut i = 0;
     while i < rest.len() {
         let flag = rest[i];
@@ -222,7 +239,7 @@ fn options(rest: &[&str], project_allowed: bool) -> Result<Options, Failure> {
             }
         };
         let repeated = match flag {
-            "--reference" => std::mem::replace(&mut o.reference, true),
+            "--reference" if !reference_only => std::mem::replace(&mut o.reference, true),
             "--v3" => std::mem::replace(&mut o.v3, true),
             "--target" => o.target.replace(value()?).is_some(),
             "--project" if project_allowed => o.project.replace(PathBuf::from(value()?)).is_some(),
@@ -336,6 +353,43 @@ fn save(file: &Path, rest: &[&str]) -> Outcome {
             )))
         }
     }
+}
+
+/// F8: the reference's export of a project, written as a new project file
+/// (spec §3.3). Only the project file is written; it never overwrites.
+fn export(project_path: &Path, output: &Path, rest: &[&str]) -> Outcome {
+    let o = options_for(rest, false, true)?;
+    let project = Project::load(project_path).map_err(|e| load_failure(&e))?;
+    let absolute =
+        std::path::absolute(output).map_err(|e| refused(format!("{}: {e}", output.display())))?;
+    let Some(parent) = absolute.parent().filter(|_| absolute.file_name().is_some()) else {
+        return Err(refused(format!(
+            "{}: not a file name to write the project to",
+            output.display()
+        )));
+    };
+    // The includes are written from the directory as it really is, so
+    // they lead to the files the export checked through any symbolic link.
+    let directory =
+        fs::canonicalize(parent).map_err(|e| refused(format!("{}: {e}", parent.display())))?;
+    let documents = project.documents();
+    let exported = project
+        .export_reference(&directory, &o.writer())
+        .map_err(|diagnostics| {
+            for pd in &diagnostics {
+                let d = &documents[pd.document];
+                report(&d.path, d.tree.document().source(), &pd.diagnostic);
+            }
+            refused(format!(
+                "{}: not exported; the reference writer refused it",
+                project_path.display()
+            ))
+        })?;
+    for pd in &exported.notes {
+        let d = &documents[pd.document];
+        report(&d.path, d.tree.document().source(), &pd.diagnostic);
+    }
+    write_new(output, exported.text.as_bytes())
 }
 
 /// Checks that `path` can be replaced by a new file without losing

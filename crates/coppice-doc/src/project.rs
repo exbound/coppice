@@ -125,7 +125,7 @@ type WrittenModel<'a> = (
     Vec<(&'a crate::tree::PortDirection, &'a str, Option<&'a str>)>,
 );
 
-fn written_form(m: &NodeModel) -> Option<WrittenModel<'_>> {
+pub(crate) fn written_form(m: &NodeModel) -> Option<WrittenModel<'_>> {
     let mut refusals = Vec::new();
     crate::reference::check_model(m, &mut refusals);
     if !refusals.is_empty() {
