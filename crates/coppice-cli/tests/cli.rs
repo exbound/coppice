@@ -1123,3 +1123,111 @@ fn log_write_warns_where_the_xml_does_not_parse() {
         stderr(&result)
     );
 }
+
+/// The O-18 project copied into `dir`, with an empty `out/` beside it.
+fn export_layout(dir: &Path) -> PathBuf {
+    let src = fixture("reference/o-answers-3/in-o18-proj");
+    let input = dir.join("in-o18-proj");
+    fs::create_dir_all(input.join("sub")).unwrap();
+    for f in ["proj.btproj", "tree-a.xml", "sub/tree-b.xml"] {
+        fs::copy(src.join(f), input.join(f)).unwrap();
+    }
+    fs::create_dir_all(dir.join("out")).unwrap();
+    input.join("proj.btproj")
+}
+
+#[test]
+fn export_writes_what_the_reference_wrote() {
+    let dir = scratch("cli-export");
+    let project = export_layout(&dir);
+    let output = dir.join("out/proj.btproj");
+    let out = run(&[Path::new("export"), &project, &output]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert_eq!(
+        fs::read(&output).unwrap(),
+        fs::read(fixture("reference/o-answers-3/out-o18-only/proj.btproj")).unwrap()
+    );
+    let names: Vec<_> = fs::read_dir(dir.join("out")).unwrap().collect();
+    assert_eq!(names.len(), 1, "only the project file is written");
+}
+
+#[test]
+fn export_never_overwrites() {
+    let dir = scratch("cli-export-exists");
+    let project = export_layout(&dir);
+    let output = dir.join("out/proj.btproj");
+    fs::write(&output, b"keep").unwrap();
+    let out = run(&[Path::new("export"), &project, &output]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        stderr(&out).contains("exists; not overwritten"),
+        "{}",
+        stderr(&out)
+    );
+    assert_eq!(fs::read(&output).unwrap(), b"keep");
+    // The project's own file is not a destination either.
+    let before = fs::read(&project).unwrap();
+    let out = run(&[Path::new("export"), &project, &project]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(fs::read(&project).unwrap(), before);
+}
+
+#[test]
+fn a_refused_export_writes_nothing() {
+    let dir = scratch("cli-export-refused");
+    let project = export_layout(&dir);
+    fs::remove_file(dir.join("in-o18-proj/tree-a.xml")).unwrap();
+    let output = dir.join("out/proj.btproj");
+    let out = run(&[Path::new("export"), &project, &output]);
+    assert_eq!(out.status.code(), Some(1));
+    let err = stderr(&out);
+    assert!(err.contains("UnreadableInclude"), "{err}");
+    assert!(err.contains("not exported"), "{err}");
+    assert!(!output.exists());
+}
+
+#[test]
+fn export_reports_a_raised_stamp() {
+    let dir = scratch("cli-export-stamp");
+    let output = dir.join("proj.btproj");
+    let out = run(&[
+        Path::new("export"),
+        &fixture("reference/o-answers/in-o2-diff-corrected/proj.btproj"),
+        &output,
+    ]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert!(stderr(&out).contains("StampRaised"), "{}", stderr(&out));
+}
+
+#[test]
+fn export_takes_the_writer_options_but_not_reference() {
+    let dir = scratch("cli-export-options");
+    let project = export_layout(&dir);
+    let output = dir.join("out/proj.btproj");
+    let out = run(&[
+        Path::new("export"),
+        &project,
+        &output,
+        Path::new("--reference"),
+    ]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        stderr(&out).contains("unknown option --reference"),
+        "{}",
+        stderr(&out)
+    );
+    assert!(!output.exists());
+    let out = run(&[
+        Path::new("export"),
+        &project,
+        &output,
+        Path::new("--target"),
+        Path::new("4.11"),
+    ]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert!(
+        fs::read_to_string(&output)
+            .unwrap()
+            .contains("BTCPP_version=\"4.11\"")
+    );
+}

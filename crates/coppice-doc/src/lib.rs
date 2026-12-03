@@ -9,6 +9,7 @@
 //! later edits (the save-time changes of F6–F9) splice at a known range
 //! without disturbing anything else.
 
+mod export;
 mod parse;
 mod project;
 mod reference;
@@ -16,6 +17,7 @@ mod tree;
 
 use std::ops::Range;
 
+pub use export::Exported;
 pub use parse::{MAX_DEPTH, ParseError};
 pub use project::{
     Disk, Files, LoadError, Project, ProjectDiagnostic, ProjectDocument, ProjectTree,

@@ -31,20 +31,23 @@ round-trip), F3 (loading a project with its included files, following
 BehaviorTree.CPP's include rules as read from its source, with the
 departures listed in the spec's §2.3.1), F6, F7 and F9 (the reference
 writer: a tree file written byte for byte as the reference writes it, in
-V4 or V3 mode, refusing what the research record does not cover), and part
+V4 or V3 mode, refusing what the research record does not cover), F8 (the
+reference's project export: a new project file whose includes point back
+at the trees), and part
 of F10 (dialect suggestion and diagnostics, on a document or a whole
 project). In `crates/coppice-btlog`: F11 and F12 (reading and writing
 `.btlog` recordings, checked against BehaviorTree.CPP 4.9.0's own logger).
 In `crates/coppice-monitor`: the live-monitor wire codec (spec §5: headers,
 reply checks, STATUS decoding, transition drains), without a transport yet.
 The `coppice` binary exposes them as `check`, `save`, `save-as`,
-`log dump`, `log xml` and `log write` (see [`docs/design-decisions.md`](docs/design-decisions.md)
+`export`, `log dump`, `log xml` and `log write` (see [`docs/design-decisions.md`](docs/design-decisions.md)
 D10):
 
 ```sh
 coppice check project.btproj                          # diagnostics, includes followed
 coppice save-as tree.xml out.xml --reference          # the reference's save-as
 coppice save trees/a.xml --reference --project project.btproj
+coppice export project.btproj ../release/project.btproj  # the reference's export
 coppice log dump run.btlog > run.txt                  # one line per transition
 coppice log xml run.btlog > run.xml                   # the tree XML it embeds
 coppice log write run.xml run.txt copy.btlog          # written back: the same bytes

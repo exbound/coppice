@@ -161,12 +161,13 @@ Verbs map one-to-one onto features, so each is testable on its own:
 `check` (parse and diagnostics), `save` and `save-as` (`save-as` is lossless
 by default, and `save` exists only with `--reference`, since nothing edits a
 document yet; `--reference` for the reference application's canonical
-output, which for a project is an export to a directory), `log dump`, `log write`, `monitor`
+output), `export` (the reference's project export, F8), `log dump`, `log write`, `monitor`
 (a terminal view), `record`. Lossless is the default by the operator's
 decision of 2026-11-15: a user's comments and formatting are never lost
-unless they ask for reference output. A reference save of a project is
-an export: it needs a new or empty destination directory and never
-overwrites an existing file (spec §3.3). Output is plain text by default, with `--json` for
+unless they ask for reference output. The reference never saves a project
+file in place, only exports it (spec §3.3), so a project's reference
+output is `export`, which writes a new project file and never overwrites
+an existing one. Output is plain text by default, with `--json` for
 scripts.
 
 In place now:
@@ -206,6 +207,13 @@ In place now:
   `xml_bytes` lines are optional, each given at most once, and checked
   when given. A uid the XML lacks is a warning against the XML file. Like
   `save-as`, it never overwrites a file.
+- `export <project-file> <new-project-file>` writes the project file the
+  reference's export writes (F8, spec §3.3), with `--v3` and
+  `--target <version>` as for `save`: only the project file, its includes
+  pointing back at the trees where they are, relative to the new file. No
+  tree file is written. It reports a raised stamp and each model the V3
+  importer created, refuses what the record does not cover, and never
+  overwrites a file. `--reference` is implied and not accepted.
 - Every file the CLI writes appears complete or not at all.
 - Exit codes: 0 done, 1 the input has a problem or was refused, 2 the
   command line is wrong (an unknown or repeated option, a missing, empty
@@ -215,5 +223,4 @@ In place now:
   reader, as by `| head`, ends the run quietly with 0.
 
 Not yet: `monitor` and `record`
-(with F13 to F16), a reference project export (F8, waiting on O-18), and
-`--json`.
+(with F13 to F16), and `--json`.

@@ -507,8 +507,9 @@ fn reference_fixtures() -> Vec<(PathBuf, Vec<u8>)> {
 #[test]
 fn every_reference_fixture_parses_and_round_trips() {
     let files = reference_fixtures();
-    // 44 in the first answers set, 50 in the second.
-    assert_eq!(files.len(), 94, "reference fixture count changed");
+    // 44 in the first answers set, 50 in the second, 7 from the third and
+    // 20 in the fourth.
+    assert_eq!(files.len(), 121, "reference fixture count changed");
     for (path, bytes) in files {
         let doc = Document::parse(&bytes).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         assert_eq!(doc.render().as_bytes(), &bytes[..], "{}", path.display());
