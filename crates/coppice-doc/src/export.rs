@@ -76,8 +76,8 @@ fn depth(path: &str) -> usize {
     path.split('/').take_while(|s| *s == "..").count()
 }
 
-/// A natural-order key: each run of digits becomes `0`, its length (four
-/// digits) and its value without leading zeros, so runs compare by value
+/// A natural-order key: each run of digits becomes `0`, its length and
+/// its value without leading zeros, so runs compare by value
 /// while a digit still compares with any other character as in byte
 /// order (`0`–`9` are contiguous). The length takes twenty digits, so no
 /// run a `usize` can count overflows it.
