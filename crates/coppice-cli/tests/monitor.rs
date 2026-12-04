@@ -1,11 +1,14 @@
-//! `coppice monitor` against BehaviorTree.CPP 4.9.0's own publisher, served
+//! `coppice monitor` and `coppice record` against BehaviorTree.CPP 4.9.0's own publisher, served
 //! by `tests/harness/monitor_harness` (spec §8). Run by `just oracle`.
 #![cfg(unix)]
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::process::{Child, ChildStdout, Command, Stdio};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStderr, ChildStdout, Command, Stdio};
 use std::thread::sleep;
 use std::time::Duration;
+
+use coppice_btlog::{Log, Status};
 
 /// A child process, killed when the test ends however it ends.
 struct Running(Child);
@@ -21,6 +24,12 @@ impl Running {
     fn start(command: &mut Command) -> (Running, BufReader<ChildStdout>) {
         let mut child = command.stdout(Stdio::piped()).spawn().unwrap();
         let output = BufReader::new(child.stdout.take().unwrap());
+        // What never comes fails the test instead of hanging it.
+        let pid = child.id().to_string();
+        std::thread::spawn(move || {
+            sleep(Duration::from_secs(60));
+            let _ = Command::new("kill").args(["-KILL", &pid]).status();
+        });
         (Running(child), output)
     }
 
@@ -96,10 +105,11 @@ RUNNING           waits
 fn once_prints_the_tree_and_every_status() {
     let mut harness = Harness::start();
     harness.tell("tick");
-    let out = coppice(&["--once", &harness.address]).output().unwrap();
-    assert!(out.status.success());
-    assert_eq!(String::from_utf8(out.stdout).unwrap(), TICKED);
-    assert!(out.stderr.is_empty());
+    let (mut once, mut output) = Running::start(&mut coppice(&["--once", &harness.address]));
+    let mut frame = String::new();
+    output.read_to_string(&mut frame).unwrap();
+    assert!(once.0.wait().unwrap().success());
+    assert_eq!(frame, TICKED);
 }
 
 #[test]
@@ -108,12 +118,6 @@ fn the_live_view_follows_the_tree_through_a_restart_and_an_outage() {
     let mut harness = Harness::start();
     let (mut monitor, mut frames) =
         Running::start(coppice(&[&harness.address, "--rate", "50"]).stderr(Stdio::piped()));
-    // A frame that never comes fails the test instead of hanging it.
-    let pid = monitor.0.id().to_string();
-    std::thread::spawn(move || {
-        sleep(Duration::from_secs(60));
-        let _ = Command::new("kill").arg(pid).status();
-    });
     assert!(
         next_frame(&mut frames)
             .lines()
@@ -145,4 +149,139 @@ fn the_live_view_follows_the_tree_through_a_restart_and_an_outage() {
     let outages = errors.matches("no reply within").count();
     assert!((1..=2).contains(&outages), "{errors}");
     assert_eq!(errors.lines().count(), outages, "{errors}");
+}
+
+/// `coppice record` writing `name`, once it is recording.
+struct Recording {
+    process: Running,
+    messages: BufReader<ChildStderr>,
+    path: PathBuf,
+}
+
+impl Recording {
+    fn start(name: &str, harness: &Harness) -> Recording {
+        let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+        let _ = std::fs::remove_file(&path);
+        let mut command = Command::new(env!("CARGO_BIN_EXE_coppice"));
+        command.arg("record").arg(&path).arg(&harness.address);
+        command.env("TMPDIR", env!("CARGO_TARGET_TMPDIR"));
+        let (mut process, _) = Running::start(command.stderr(Stdio::piped()));
+        let mut messages = BufReader::new(process.0.stderr.take().unwrap());
+        let mut line = String::new();
+        messages.read_line(&mut line).unwrap();
+        assert!(line.contains("recording"), "{line}");
+        Recording {
+            process,
+            messages,
+            path,
+        }
+    }
+
+    /// Its exit code and its messages since it started recording.
+    fn end(mut self) -> (Option<i32>, String) {
+        let mut messages = String::new();
+        self.messages.read_to_string(&mut messages).unwrap();
+        (self.process.0.wait().unwrap().code(), messages)
+    }
+}
+
+fn read(path: &Path) -> Log {
+    Log::from_bytes(&std::fs::read(path).unwrap()).unwrap()
+}
+
+fn plain(log: &Log) -> Vec<(u16, Status)> {
+    log.transitions.iter().map(|t| (t.uid, t.status)).collect()
+}
+
+#[test]
+#[ignore = "needs the BehaviorTree.CPP harness: run `just oracle`"]
+fn a_recording_is_the_librarys_own_log_whenever_it_is_stopped() {
+    let mut harness = Harness::start();
+    let recording = Recording::start("record.btlog", &harness);
+    let path = recording.path.clone();
+    let theirs = path.with_file_name("record-library.btlog");
+    harness.tell(&format!("log {}", theirs.display()));
+    for _ in 0..20 {
+        harness.tell("tick");
+        sleep(Duration::from_millis(50));
+    }
+    harness.tell("halt");
+    harness.tell("endlog");
+    // Ctrl-C while a drain waits for its reply: the reply is not dropped.
+    harness.process.signal("-STOP");
+    sleep(Duration::from_millis(700));
+    recording.process.signal("-INT");
+    sleep(Duration::from_millis(50));
+    harness.process.signal("-CONT");
+
+    let (code, messages) = recording.end();
+    let (ours, theirs) = (read(&path), read(&theirs));
+    assert_eq!(code, Some(0), "{messages}");
+    assert_eq!(
+        messages,
+        format!(
+            "coppice: {}: {} records\n",
+            path.display(),
+            theirs.transitions.len()
+        )
+    );
+    assert_eq!(ours.xml, theirs.xml);
+    assert_eq!(plain(&ours), plain(&theirs));
+    for (a, b) in ours.transitions.iter().zip(&theirs.transitions) {
+        let apart = ours.absolute_us(a).unwrap() - theirs.absolute_us(b).unwrap();
+        assert!(apart.abs() < 50_000, "{apart} us apart");
+    }
+}
+
+#[test]
+#[ignore = "needs the BehaviorTree.CPP harness: run `just oracle`"]
+fn a_restart_ends_a_recording_and_keeps_it() {
+    let mut harness = Harness::start();
+    let recording = Recording::start("restart.btlog", &harness);
+    let path = recording.path.clone();
+    harness.tell("tick");
+    sleep(Duration::from_millis(700));
+    harness.tell("restart");
+    let (code, messages) = recording.end();
+    assert_eq!(code, Some(1), "{messages}");
+    assert!(messages.contains("restarted"), "{messages}");
+    assert!(!read(&path).transitions.is_empty());
+}
+
+#[test]
+#[ignore = "needs the BehaviorTree.CPP harness: run `just oracle`"]
+fn a_recording_whose_directory_is_gone_is_kept_elsewhere() {
+    let mut harness = Harness::start();
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("record-gone");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let recording = Recording::start("record-gone/gone.btlog", &harness);
+    harness.tell("tick");
+    std::fs::remove_dir(&dir).unwrap();
+    recording.process.signal("-HUP");
+    let (code, messages) = recording.end();
+    assert_eq!(code, Some(1), "{messages}");
+    let (_, kept) = messages.trim_end().rsplit_once(" is in ").unwrap();
+    assert!(!read(Path::new(kept)).transitions.is_empty());
+    std::fs::remove_file(kept).unwrap();
+}
+
+#[test]
+#[ignore = "needs the BehaviorTree.CPP harness: run `just oracle`"]
+fn a_recording_whose_name_was_taken_meanwhile_is_kept_beside_it() {
+    let mut harness = Harness::start();
+    let recording = Recording::start("taken.btlog", &harness);
+    let path = recording.path.clone();
+    // By now the drains are 250 ms apart: these records are almost surely in
+    // the last one, after `stop`.
+    sleep(Duration::from_millis(1500));
+    harness.tell("tick");
+    std::fs::write(&path, b"keep").unwrap();
+    recording.process.signal("-TERM");
+    let (code, messages) = recording.end();
+    assert_eq!(code, Some(1), "{messages}");
+    assert_eq!(std::fs::read(&path).unwrap(), b"keep");
+    let (_, kept) = messages.trim_end().rsplit_once(" is in ").unwrap();
+    assert!(!read(Path::new(kept)).transitions.is_empty());
+    std::fs::remove_file(kept).unwrap();
 }

@@ -1301,3 +1301,35 @@ fn monitor_once_fails_where_nothing_answers() {
         format!("coppice: {address}: no reply within 1000 ms\n")
     );
 }
+
+#[test]
+fn record_finds_out_before_recording_that_it_cannot() {
+    let dir = scratch("cli-record");
+    let (taken, new) = (dir.join("taken.btlog"), dir.join("new.btlog"));
+    fs::write(&taken, b"keep").unwrap();
+    let out = run(&[Path::new("record"), &taken]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(stderr(&out).ends_with("taken.btlog: exists; not overwritten\n"));
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    drop(listener);
+    let out = run(&[Path::new("record"), &new, Path::new(&address)]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(stderr(&out).ends_with("no reply within 3000 ms\n"));
+
+    let out = run(&[Path::new("record"), &dir.join("absent/new.btlog")]);
+    assert_eq!(out.status.code(), Some(1));
+    let out = run(&[Path::new("record"), &new, Path::new("--once")]);
+    assert_eq!(out.status.code(), Some(2));
+    // Nothing is left behind.
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+}
+
+#[test]
+fn record_help_names_its_hazards() {
+    let out = coppice(&["record", "--help"]);
+    assert_eq!(out.status.code(), Some(0));
+    let help = String::from_utf8(out.stdout).unwrap();
+    assert!(help.contains("one program at a time") && help.contains("4.10.0"));
+}

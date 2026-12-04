@@ -2,6 +2,7 @@
 //! one feature of the library crates.
 
 mod monitor;
+mod record;
 
 use std::ffi::OsString;
 #[cfg(unix)]
@@ -27,7 +28,8 @@ const USAGE: &str = "usage: coppice --version
        coppice log dump <file.btlog>
        coppice log xml <file.btlog>
        coppice log write <tree.xml> <records> <file.btlog>
-       coppice monitor [<host>[:<port>]] [--once] [--rate <hz>]";
+       coppice monitor [<host>[:<port>]] [--once] [--rate <hz>]
+       coppice record <file.btlog> [<host>[:<port>]]  (see record --help)";
 
 /// How a run ended short of success.
 enum Failure {
@@ -100,6 +102,8 @@ fn run(args: &[&str]) -> Outcome {
     // a file name: `save-as in --reference` has lost its output. A file
     // whose name starts with `-` can be named as `./-name`.
     let operands = match args {
+        ["record", "--help"] => Vec::new(),
+        ["record", file, ..] => vec![*file],
         ["check" | "save", file, ..] => vec![*file],
         ["save-as" | "export", input, output, ..] => vec![*input, *output],
         ["log", "dump" | "xml", file] => vec![*file],
@@ -124,6 +128,9 @@ fn run(args: &[&str]) -> Outcome {
             export(Path::new(project), Path::new(output), rest)
         }
         ["monitor", rest @ ..] => monitor::monitor(rest),
+        ["record", "--help"] => record::help(),
+        ["record", file] => record::record(Path::new(file), None),
+        ["record", file, target] => record::record(Path::new(file), Some(target)),
         ["log", "dump", file] => log_dump(Path::new(file)),
         ["log", "xml", file] => log_xml(Path::new(file)),
         ["log", "write", xml, records, output] => {

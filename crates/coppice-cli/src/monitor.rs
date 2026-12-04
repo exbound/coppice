@@ -31,7 +31,7 @@ pub(crate) fn address(text: &str) -> Result<(String, u16), Failure> {
         Some((host, port)) => (host, port.parse().ok().filter(|p| *p != 0)),
     };
     match port {
-        Some(port) if !host.is_empty() => Ok((host.to_owned(), port)),
+        Some(port) if !host.is_empty() && !host.starts_with('-') => Ok((host.to_owned(), port)),
         _ => Err(usage(format!("{text} is not <host> or <host>:<port>"))),
     }
 }

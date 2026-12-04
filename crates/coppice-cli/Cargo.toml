@@ -16,6 +16,7 @@ path = "src/main.rs"
 coppice-btlog = { path = "../coppice-btlog" }
 coppice-doc = { path = "../coppice-doc" }
 coppice-monitor = { path = "../coppice-monitor" }
+signal-hook = "0.3"
 
 [lints]
 workspace = true
