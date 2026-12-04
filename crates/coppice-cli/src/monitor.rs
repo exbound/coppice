@@ -12,7 +12,7 @@ use coppice_monitor::{Client, ClientError, DEFAULT_PORT, NodeState, StatusBuffer
 use crate::{Failure, Outcome, refused, status_name, usage, warn};
 
 /// How long one request may wait for its reply.
-pub(crate) const TIMEOUT: Duration = Duration::from_secs(1);
+const TIMEOUT: Duration = Duration::from_secs(1);
 /// The first and the longest wait before trying a lost publisher again.
 const RETRY: (Duration, Duration) = (Duration::from_millis(250), Duration::from_secs(4));
 

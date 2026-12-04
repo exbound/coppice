@@ -2,7 +2,7 @@
 //! socket, one request at a time, each with a timeout.
 
 use std::fmt;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::{
     Drain, DrainError, LengthError, NumberError, ReplyError, RequestHeader, RequestType,
@@ -119,12 +119,17 @@ fn request_socket(
     Ok(socket)
 }
 
-/// Repeats a call a signal interrupted. Only the wait for the first frame can
-/// be interrupted, so nothing is sent or received twice.
-fn uninterrupted<T>(mut call: impl FnMut() -> zmq::Result<T>) -> zmq::Result<T> {
+/// Repeats a call a signal interrupted, unless `timeout` has passed since the
+/// first: signals that keep coming cannot hold a request open. A signal
+/// interrupts the wait before the first frame, so the repeat starts over with
+/// nothing sent or received. (libzmq could also notice one between two frames
+/// it sends, if they were a millisecond apart.)
+fn uninterrupted<T>(timeout: Duration, mut call: impl FnMut() -> zmq::Result<T>) -> zmq::Result<T> {
+    let start = Instant::now();
     loop {
         match call() {
-            Err(zmq::Error::EINTR) => {}
+            Err(zmq::Error::EINTR) if start.elapsed() < timeout => {}
+            Err(zmq::Error::EINTR) => return Err(zmq::Error::EAGAIN),
             result => return result,
         }
     }
@@ -175,8 +180,9 @@ impl Client {
         if let Some(p) = payload {
             frames.push(p);
         }
-        let sent = uninterrupted(|| self.socket.send_multipart(&frames, 0));
-        let received = sent.and_then(|()| uninterrupted(|| self.socket.recv_multipart(0)));
+        let sent = uninterrupted(self.timeout, || self.socket.send_multipart(&frames, 0));
+        let received =
+            sent.and_then(|()| uninterrupted(self.timeout, || self.socket.recv_multipart(0)));
         let reply = match received {
             Ok(reply) => reply,
             Err(zmq::Error::EAGAIN) => {

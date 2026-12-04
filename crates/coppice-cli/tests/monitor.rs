@@ -164,6 +164,7 @@ impl Recording {
         let _ = std::fs::remove_file(&path);
         let mut command = Command::new(env!("CARGO_BIN_EXE_coppice"));
         command.arg("record").arg(&path).arg(&harness.address);
+        command.env("TMPDIR", env!("CARGO_TARGET_TMPDIR"));
         let (mut process, _) = Running::start(command.stderr(Stdio::piped()));
         let mut messages = BufReader::new(process.0.stderr.take().unwrap());
         let mut line = String::new();
@@ -249,12 +250,31 @@ fn a_restart_ends_a_recording_and_keeps_it() {
 
 #[test]
 #[ignore = "needs the BehaviorTree.CPP harness: run `just oracle`"]
+fn a_recording_whose_directory_is_gone_is_kept_elsewhere() {
+    let mut harness = Harness::start();
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("record-gone");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let recording = Recording::start("record-gone/gone.btlog", &harness);
+    harness.tell("tick");
+    std::fs::remove_dir(&dir).unwrap();
+    recording.process.signal("-HUP");
+    let (code, messages) = recording.end();
+    assert_eq!(code, Some(1), "{messages}");
+    let (_, kept) = messages.trim_end().rsplit_once(" is in ").unwrap();
+    assert!(!read(Path::new(kept)).transitions.is_empty());
+    std::fs::remove_file(kept).unwrap();
+}
+
+#[test]
+#[ignore = "needs the BehaviorTree.CPP harness: run `just oracle`"]
 fn a_recording_whose_name_was_taken_meanwhile_is_kept_beside_it() {
     let mut harness = Harness::start();
     let recording = Recording::start("taken.btlog", &harness);
     let path = recording.path.clone();
-    // Past the first drain: these records are in the last one, after `stop`.
-    sleep(Duration::from_millis(100));
+    // By now the drains are 250 ms apart: these records are almost surely in
+    // the last one, after `stop`.
+    sleep(Duration::from_millis(1500));
     harness.tell("tick");
     std::fs::write(&path, b"keep").unwrap();
     recording.process.signal("-TERM");

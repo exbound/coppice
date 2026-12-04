@@ -228,8 +228,9 @@ In place now:
   Ctrl-C (or a termination request, or its terminal closing), then writes the
   file (F16). It refuses an existing file or an unwritable directory before
   it starts, and if the file cannot be written at the end, keeps the recording
-  under a temporary name and says which. It drains every 10 to 500 ms, as
-  rarely as the publisher's buffer allows (spec §5.6), and reports drains that
+  under a temporary name beside it, or in the system's temporary directory,
+  and says where. It drains every 10 to 250 ms, aiming to find the publisher's
+  buffer a quarter full (spec §5.6), and reports drains that
   came back full, lost records and failed reads. A publisher that restarts
   ends the recording: what was recorded is written, and the exit code is 1.
   `record --help` names the hazards of §5.6. Catching Ctrl-C needs

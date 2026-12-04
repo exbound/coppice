@@ -11,7 +11,7 @@ use std::time::Duration;
 use coppice_btlog::Log;
 use coppice_monitor::{Client, ClientError, DEFAULT_PORT, Drain};
 
-use crate::monitor::{TIMEOUT, address};
+use crate::monitor::address;
 use crate::{Failure, Outcome, refused, say, temporary, warn, write_new};
 
 const HELP: &str = "\
@@ -27,15 +27,22 @@ publisher is 127.0.0.1:1667.
   is read from a ticking tree, and so crash the program being recorded. No
   client can prevent it; coppice reads as rarely as it can.";
 
+/// How long one request may wait for its reply. A drain that gives up loses
+/// the records in its reply, so this outlasts a short freeze.
+const TIMEOUT: Duration = Duration::from_secs(3);
 /// The shortest and the longest wait between drains.
-const WAIT: (Duration, Duration) = (Duration::from_millis(10), Duration::from_millis(500));
+const WAIT: (Duration, Duration) = (Duration::from_millis(10), Duration::from_millis(250));
 
 /// The wait before the next drain, after one `wait` long brought `records`.
 /// Each drain may corrupt the publisher's memory (spec §5.6), so they are as
-/// rare as a buffer of 1000 records allows: a quarter full, at this rate.
+/// rare as a buffer of 1000 records allows: a quarter full, at this rate. The
+/// wait grows slowly, because a tree that logs in bursts has nothing to drain
+/// between them.
 fn next_wait(wait: Duration, records: usize) -> Duration {
     let records = u32::try_from(records).unwrap_or(u32::MAX).max(1);
-    (wait * 250 / records).clamp(WAIT.0, WAIT.1)
+    (wait * 250 / records)
+        .min(wait * 3 / 2)
+        .clamp(WAIT.0, WAIT.1)
 }
 
 /// What was drained, and what is known to be missing from it.
@@ -123,7 +130,7 @@ pub(crate) fn record(output: &Path, target: Option<&str>) -> Outcome {
     ));
 
     let mut recorded = Recorded::default();
-    let mut wait = WAIT.0;
+    let mut wait = Duration::from_millis(100);
     let mut answering = true;
     let mut restarted = false;
     while !restarted {
@@ -145,6 +152,7 @@ pub(crate) fn record(output: &Path, target: Option<&str>) -> Outcome {
                 }
                 answering = false;
                 recorded.failed += 1;
+                wait = WAIT.1;
             }
         }
     }
@@ -152,6 +160,7 @@ pub(crate) fn record(output: &Path, target: Option<&str>) -> Outcome {
         // The tail is still buffered after `stop` (spec §5.6).
         match client.stop_recording().and_then(|()| client.drain()) {
             Ok(drain) => recorded.take(drain),
+            Err(ClientError::Restarted) => restarted = true,
             Err(_) => recorded.failed += 1,
         }
     }
@@ -167,12 +176,18 @@ pub(crate) fn record(output: &Path, target: Option<&str>) -> Outcome {
         .to_bytes()
         .map_err(|e| refused(format!("{}: {e}", output.display())))?;
     if let Err(failure) = write_new(output, &bytes) {
-        // A recording cannot be made again: keep it under another name.
-        let kept = temporary(output, &bytes)?;
         if let Failure::Refused(why) = failure {
             warn(&format!("coppice: {why}"));
         }
-        return Err(refused(format!("the recording is in {}", kept.display())));
+        // A recording cannot be made again: keep it under another name, or
+        // elsewhere if its directory is full or gone.
+        let elsewhere = std::env::temp_dir().join(output.file_name().unwrap_or_default());
+        return Err(
+            match temporary(output, &bytes).or_else(|_| temporary(&elsewhere, &bytes)) {
+                Ok(kept) => refused(format!("the recording is in {}", kept.display())),
+                Err(_) => refused("the recording could not be written anywhere and is lost"),
+            },
+        );
     }
     warn(&format!("coppice: {}: {records} records", output.display()));
     if restarted {
@@ -190,9 +205,35 @@ mod tests {
     #[test]
     fn drains_are_rare_but_outpace_the_buffer() {
         let ms = Duration::from_millis;
-        assert_eq!(next_wait(ms(100), 0), ms(500));
+        assert_eq!(next_wait(ms(100), 0), ms(150));
+        assert_eq!(next_wait(ms(200), 0), ms(250));
         assert_eq!(next_wait(ms(100), 250), ms(100));
         assert_eq!(next_wait(ms(100), 1000), ms(25));
         assert_eq!(next_wait(ms(10), 1000), ms(10));
+    }
+
+    #[test]
+    fn a_tree_that_logs_in_bursts_does_not_overflow_the_buffer() {
+        for (burst, drains) in [(5, 5), (315, 20), (900, 45)] {
+            // `burst` records every 100 ms, for 20 s.
+            let (mut now, mut next_burst) = (Duration::ZERO, Duration::from_millis(37));
+            let (mut wait, mut count) = (Duration::from_millis(100), 0);
+            while now < Duration::from_secs(20) {
+                now += wait;
+                let mut buffered = 0;
+                while next_burst <= now {
+                    buffered += burst;
+                    next_burst += Duration::from_millis(100);
+                }
+                assert!(buffered <= 1000, "{burst}: {buffered} at {now:?}");
+                wait = next_wait(wait, buffered);
+                count += 1;
+            }
+            assert!(
+                count / 20 <= drains,
+                "{burst}: {} drains a second",
+                count / 20
+            );
+        }
     }
 }

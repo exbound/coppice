@@ -1316,7 +1316,7 @@ fn record_finds_out_before_recording_that_it_cannot() {
     drop(listener);
     let out = run(&[Path::new("record"), &new, Path::new(&address)]);
     assert_eq!(out.status.code(), Some(1));
-    assert!(stderr(&out).ends_with("no reply within 1000 ms\n"));
+    assert!(stderr(&out).ends_with("no reply within 3000 ms\n"));
 
     let out = run(&[Path::new("record"), &dir.join("absent/new.btlog")]);
     assert_eq!(out.status.code(), Some(1));
