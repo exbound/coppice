@@ -46,8 +46,8 @@ BT_JSON_CONVERTER(Point, point)
 namespace
 {
 
-// One tick leaves "waits" RUNNING, "skips" SKIPPED, "fails" IDLE after FAILURE, and the
-// subtree's "works" IDLE after SUCCESS.
+// One tick leaves "waits" RUNNING, "skips" SKIPPED, "fails" IDLE after
+// FAILURE, and the subtree's "works" IDLE after SUCCESS.
 const char* const TREE = R"(<BehaviorTree ID="Main">
 <Sequence name="steps">
 <Script name="sets" code="count:=3; ratio:=1.5; label:='a;b'"/>
@@ -96,7 +96,7 @@ void serve()
   BT::BehaviorTreeFactory factory;
   factory.registerNodeType<Pending>("Pending");
   // A simple action sets the status it returns, SKIPPED included (BT 4.9.0
-  // src/action_node.cpp:34-51), unlike a node its precondition skips.
+  // src/action_node.cpp:35-51), unlike a node its precondition skips.
   factory.registerSimpleAction("Skips",
                                [](BT::TreeNode&) { return BT::NodeStatus::SKIPPED; });
   BT::Tree tree = factory.createTreeFromText(wrap(TREE));

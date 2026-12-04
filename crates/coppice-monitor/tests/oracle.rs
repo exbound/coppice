@@ -243,6 +243,7 @@ fn f16_a_recording_matches_the_librarys_own_log() {
     let log = Log::from_bytes(&std::fs::read(&path).unwrap()).unwrap();
     assert_eq!(log.xml, client.full_tree().unwrap().xml);
     assert_eq!(plain(&recorded), plain(&log.transitions));
+    assert!(recorded.iter().any(|t| t.status == Status::Skipped));
     for (ours, theirs) in recorded.iter().zip(&log.transitions) {
         let ours = t0_us + i64::try_from(ours.offset_us).unwrap();
         let theirs = log.t0_us + i64::try_from(theirs.offset_us).unwrap();

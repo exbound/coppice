@@ -865,9 +865,11 @@ Transition record, 9 bytes:
   still returns the records before it. IDLE transitions are logged. A
   record carries only the *new* status, so "idle after success" is derived
   by tracking each uid's last status.
-- SKIPPED (4) is part of the format, but BehaviorTree.CPP 4.9.0 never logs
-  it from ticking: a skipped node keeps its IDLE status, and only its
-  parent sees SKIPPED (BT 4.9.0 `src/tree_node.cpp:151-155`).
+- SKIPPED (4) is logged only for a node that takes that status. A node
+  skipped by its precondition normally keeps its IDLE status and logs
+  nothing: only its parent sees SKIPPED (BT 4.9.0
+  `src/tree_node.cpp:151-155`). A simple action that returns SKIPPED takes
+  it (`src/action_node.cpp:35-51`), and is logged.
 - Records are in nearly non-decreasing time order (the writer batches); the
   reader preserves file order and does not sort.
 - A uid with no node in the XML is a diagnostic, not an error: one per
@@ -1146,7 +1148,7 @@ committed.
 | F12 | from scratch: coppice writes from the harness's XML and the harness's uids and statuses, with T0 and the offsets sliced from the `FileLogger2` file at the §4 offsets by the test itself (the harness cannot know the logger's private T0 to the nanosecond, so cannot compute exact offsets), with no record decoded by coppice's reader; the output must equal the `FileLogger2` file. Plus write-then-read | byte-exact |
 | F13, F15 | session against the BT.CPP harness publisher. The harness ticks only on command and is quiescent while the client samples. Tree XML equals the harness's own `WriteTreeToXML` output; blackboard equals the harness's dump; replies to every v1 tag are checked against §5.3 | exact |
 | F13 (`btview mock`) | connect, FULLTREE, STATUS and BLACKBOARD parse with no error, and the decoded tree matches the mock's served XML | exact on what the mock serves |
-| F14 | the harness drives scripted transitions (RUNNING halted to IDLE, RUNNING to SUCCESS to IDLE, FAILURE to IDLE, SKIPPED to IDLE), and coppice decodes 11, 12, 13 and 14 as idle-after-RUNNING, -SUCCESS, -FAILURE and -SKIPPED, not as plain IDLE. A node skipped by its precondition normally stays IDLE (BT 4.9.0 `src/tree_node.cpp:151-155`), but a simple action that returns SKIPPED takes that status (`src/action_node.cpp:34-51`), so the harness uses one. Unit tests on synthetic buffers cover 10 and out-of-range bytes, which no conformant publisher emits | exact |
+| F14 | the harness drives scripted transitions (RUNNING halted to IDLE, RUNNING to SUCCESS to IDLE, FAILURE to IDLE, SKIPPED to IDLE), and coppice decodes 11, 12, 13 and 14 as idle-after-RUNNING, -SUCCESS, -FAILURE and -SKIPPED, not as plain IDLE. A node skipped by its precondition normally stays IDLE (BT 4.9.0 `src/tree_node.cpp:151-155`), but a simple action that returns SKIPPED takes that status (`src/action_node.cpp:35-51`), so the harness uses one. Unit tests on synthetic buffers cover 10 and out-of-range bytes, which no conformant publisher emits | exact |
 | F16 | live recording from the harness compared with a `FileLogger2` run on the same tree and the same scripted ticks; plus a test that drains exactly 1000 records and expects the possible-gap report | same uid/status sequence; absolute times (T0 + offset) within one tick |
 
 Reference re-baselining against Groot2 v1.10.0 itself happens on the

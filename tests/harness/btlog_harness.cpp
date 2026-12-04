@@ -93,7 +93,8 @@ std::vector<Scenario> scenarios()
            "<Pending ticks=\"3\"/>\n<AlwaysFailure/>\n"
            "</Sequence>\n</BehaviorTree>\n"),
       [](BT::Tree& t) { ticks(t, 4); } },
-    // A skipped node: it keeps its IDLE status, so it logs nothing.
+    // A node its precondition skips: it keeps its IDLE status, so it logs
+    // nothing.
     { "skipped",
       wrap("<BehaviorTree ID=\"Main\">\n<Sequence>\n"
            "<AlwaysFailure _skipIf=\"true\"/>\n<AlwaysSuccess/>\n"
