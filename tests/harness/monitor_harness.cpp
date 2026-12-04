@@ -46,12 +46,13 @@ BT_JSON_CONVERTER(Point, point)
 namespace
 {
 
-// One tick leaves "waits" RUNNING, "skips" SKIPPED, "fails" IDLE after
+// The subtree is named as its ID, which gives its node and its tree different
+// _fullpath values. One tick leaves "waits" RUNNING, "skips" SKIPPED, "fails" IDLE after
 // FAILURE, and the subtree's "works" IDLE after SUCCESS.
 const char* const TREE = R"(<BehaviorTree ID="Main">
 <Sequence name="steps">
 <Script name="sets" code="count:=3; ratio:=1.5; label:='a;b'"/>
-<SubTree ID="Inner" name="inner"/>
+<SubTree ID="Inner" name="Inner"/>
 <Skips name="skips"/>
 <Pending name="waits" ticks="3"/>
 </Sequence>

@@ -43,3 +43,4 @@ oracle:
     target/harness/btlog_harness target/btlog-oracle
     COPPICE_BTLOG_ORACLE="$PWD/target/btlog-oracle" cargo test -p coppice-btlog --test oracle --locked -- --include-ignored
     COPPICE_MONITOR_HARNESS="$PWD/target/harness/monitor_harness" cargo test -p coppice-monitor --test oracle --locked -- --include-ignored
+    COPPICE_MONITOR_HARNESS="$PWD/target/harness/monitor_harness" cargo test -p coppice-cli --test monitor --locked -- --include-ignored

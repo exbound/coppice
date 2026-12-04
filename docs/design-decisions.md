@@ -15,8 +15,7 @@ crate.
 
 ## D2. Workspace layout — Decided
 
-The layout below is decided. All four crates exist; `coppice-monitor`
-holds only the wire codec until the transport (D4) arrives. A crate arrives
+The layout below is decided. All four crates exist. A crate arrives
 with its first feature, so the workspace never
 carries an empty crate with nothing to test.
 
@@ -217,6 +216,15 @@ In place now:
   tree file is written. It reports a raised stamp and each model the V3
   importer created, refuses what the record does not cover, and never
   overwrites a file. `--reference` is implied and not accepted.
+- `monitor [<host>[:<port>]]` shows a running tree (F13, F14), by default
+  the publisher on 127.0.0.1:1667: one line per node, its status first, each
+  subtree drawn under the node that runs it. `IDLE (SUCCESS)` is a node that
+  went idle after SUCCESS. On a terminal the view is redrawn in place;
+  otherwise a frame and a blank line are printed whenever it changes. It
+  polls 10 times a second (`--rate`, 1 to 100). A publisher that stops
+  answering is reported once and tried again after 250 ms, doubling to 4 s,
+  and one that restarted has its tree fetched again. `--once` prints one
+  frame and exits, and fails if nothing answers.
 - Every file the CLI writes appears complete or not at all.
 - Exit codes: 0 done, 1 the input has a problem or was refused, 2 the
   command line is wrong (an unknown or repeated option, a missing, empty
@@ -225,5 +233,4 @@ In place now:
   as `./-name`. Output cut short by its
   reader, as by `| head`, ends the run quietly with 0.
 
-Not yet: `monitor` and `record`
-(with F13 to F16), and `--json`.
+Not yet: `record` (with F16), blackboards in `monitor` (F15), and `--json`.

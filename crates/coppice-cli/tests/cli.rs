@@ -1271,3 +1271,33 @@ fn export_follows_symbolic_links_to_the_files_it_checked() {
     let out = run(&[Path::new("check"), &output]);
     assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
 }
+
+#[test]
+fn monitor_rejects_a_wrong_command_line() {
+    for args in [
+        &["--rate"][..],
+        &["--rate", "0"],
+        &["--rate", "101"],
+        &["--rate", "5", "--rate", "5"],
+        &["--once", "--once"],
+        &["--fast"],
+        &["a", "b"],
+        &["host:port"],
+    ] {
+        let out = coppice(&[&["monitor"], args].concat());
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+    }
+}
+
+#[test]
+fn monitor_once_fails_where_nothing_answers() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    drop(listener);
+    let out = coppice(&["monitor", &address, "--once"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        stderr(&out),
+        format!("coppice: {address}: no reply within 1000 ms\n")
+    );
+}

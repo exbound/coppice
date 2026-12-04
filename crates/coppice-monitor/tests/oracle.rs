@@ -156,7 +156,7 @@ fn f14_statuses_decode_as_the_tree_left_them() {
     states(&[
         ("steps", idle),
         ("sets", idle),
-        ("inner", idle),
+        ("Inner", idle),
         ("skips", idle),
         ("waits", idle),
         ("either", idle),
@@ -167,7 +167,7 @@ fn f14_statuses_decode_as_the_tree_left_them() {
     states(&[
         ("steps", Is(Status::Running)),
         ("sets", Is(Status::Success)),
-        ("inner", Is(Status::Success)),
+        ("Inner", Is(Status::Success)),
         ("skips", Is(Status::Skipped)),
         ("waits", Is(Status::Running)),
         ("either", IdleAfter(Status::Success)),
@@ -178,7 +178,7 @@ fn f14_statuses_decode_as_the_tree_left_them() {
     states(&[
         ("steps", IdleAfter(Status::Running)),
         ("sets", IdleAfter(Status::Success)),
-        ("inner", IdleAfter(Status::Success)),
+        ("Inner", IdleAfter(Status::Success)),
         ("skips", IdleAfter(Status::Skipped)),
         ("waits", IdleAfter(Status::Running)),
         ("either", IdleAfter(Status::Success)),
@@ -197,15 +197,15 @@ fn f15_blackboards_are_the_librarys_own_dump() {
         serde_json::from_str(&harness.ask(&format!("blackboard {name}"))).unwrap()
     };
     let main = dump(&mut harness, "Main");
-    let inner = dump(&mut harness, "inner");
+    let inner = dump(&mut harness, "Inner");
     // The dump holds an integer, a float, a string and an object.
     assert_eq!(main["count"], 3);
     assert_eq!(main["ratio"], 1.5);
     assert_eq!(main["label"], "a;b");
     assert_eq!(main["point"]["y"], -2.0);
     assert_eq!(
-        client.blackboard(&["Main", "absent", "inner"]).unwrap(),
-        Some(serde_json::json!({"Main": main, "inner": inner}))
+        client.blackboard(&["Main", "absent", "Inner"]).unwrap(),
+        Some(serde_json::json!({"Main": main, "Inner": inner}))
     );
     assert_eq!(client.blackboard(&["absent"]).unwrap(), None);
 }

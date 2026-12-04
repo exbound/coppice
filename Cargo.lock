@@ -55,6 +55,7 @@ version = "0.0.0"
 dependencies = [
  "coppice-btlog",
  "coppice-doc",
+ "coppice-monitor",
 ]
 
 [[package]]
