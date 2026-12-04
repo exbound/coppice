@@ -1,6 +1,8 @@
 //! The `coppice` command-line tool (design decision D10). Each verb exposes
 //! one feature of the library crates.
 
+mod monitor;
+
 use std::ffi::OsString;
 #[cfg(unix)]
 use std::fs::File;
@@ -24,7 +26,8 @@ const USAGE: &str = "usage: coppice --version
        coppice export <project-file> <new-project-file> [--v3] [--target <version>]
        coppice log dump <file.btlog>
        coppice log xml <file.btlog>
-       coppice log write <tree.xml> <records> <file.btlog>";
+       coppice log write <tree.xml> <records> <file.btlog>
+       coppice monitor [<host>[:<port>]] [--once] [--rate <hz>]";
 
 /// How a run ended short of success.
 enum Failure {
@@ -120,6 +123,7 @@ fn run(args: &[&str]) -> Outcome {
         ["export", project, output, rest @ ..] => {
             export(Path::new(project), Path::new(output), rest)
         }
+        ["monitor", rest @ ..] => monitor::monitor(rest),
         ["log", "dump", file] => log_dump(Path::new(file)),
         ["log", "xml", file] => log_xml(Path::new(file)),
         ["log", "write", xml, records, output] => {

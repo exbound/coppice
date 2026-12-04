@@ -15,6 +15,7 @@ path = "src/main.rs"
 [dependencies]
 coppice-btlog = { path = "../coppice-btlog" }
 coppice-doc = { path = "../coppice-doc" }
+coppice-monitor = { path = "../coppice-monitor" }
 
 [lints]
 workspace = true
