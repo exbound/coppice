@@ -15,8 +15,7 @@ crate.
 
 ## D2. Workspace layout — Decided
 
-The layout below is decided. All four crates exist; `coppice-monitor`
-holds only the wire codec until the transport (D4) arrives. A crate arrives
+The layout below is decided. All four crates exist. A crate arrives
 with its first feature, so the workspace never
 carries an empty crate with nothing to test.
 

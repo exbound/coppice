@@ -1,6 +1,6 @@
 //! `coppice monitor` (F13, F14): a live view of a running tree.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fmt::Write as _;
 use std::io::{self, IsTerminal, Write};
 use std::thread::sleep;
@@ -75,25 +75,34 @@ struct Row {
     label: String,
 }
 
+/// The deepest indent drawn. A tree as deep as this is unreadable anyway, and
+/// subtrees within subtrees have no other limit.
+const MAX_INDENT: usize = 64;
+
 /// The nodes of a tree in the runtime form, in the order they are drawn.
-/// Each subtree instance is its own `<BehaviorTree>`, drawn under the
-/// `<SubTree>` node with the same `_fullpath`.
+/// Each subtree instance is its own `<BehaviorTree>`, the main tree first and
+/// the others in the order their `<SubTree>` nodes are reached, so each of
+/// those takes the next one with its ID (spec §2). `_fullpath` does not join
+/// them: the two differ when a subtree's name is its ID.
 fn rows(xml: &[u8]) -> Result<Vec<Row>, String> {
     let document = Document::parse(xml).map_err(|e| e.to_string())?;
-    let mut trees: HashMap<&str, &Element> = document
+    let mut blocks = document
         .root_element()
         .child_elements()
-        .filter(|e| e.name == "BehaviorTree")
-        .map(|e| (e.attribute("_fullpath").unwrap_or(""), e))
-        .collect();
-    let main = trees.remove("").ok_or("it has no main tree")?;
+        .filter(|e| e.name == "BehaviorTree");
+    let main = blocks.next().ok_or("it has no main tree")?;
+    let mut trees: HashMap<&str, VecDeque<&Element>> = HashMap::new();
+    for e in blocks {
+        let id = e.attribute("ID").unwrap_or("");
+        trees.entry(id).or_default().push_back(e);
+    }
     let mut rows = Vec::new();
     let mut stack: Vec<(&Element, usize)> = main.child_elements().map(|e| (e, 0)).collect();
     stack.reverse();
     while let Some((e, depth)) = stack.pop() {
         if let Some(uid) = e.attribute("_uid").and_then(|v| v.parse().ok()) {
             let name = e.attribute("name").or_else(|| e.attribute("ID"));
-            let mut label = "  ".repeat(depth);
+            let mut label = "  ".repeat(depth.min(MAX_INDENT));
             for c in name.unwrap_or(&e.name).chars() {
                 // A name may not move the cursor.
                 if c.is_control() {
@@ -104,8 +113,10 @@ fn rows(xml: &[u8]) -> Result<Vec<Row>, String> {
             }
             rows.push(Row { uid, label });
         }
-        // Taken out of the map, so no tree is drawn twice.
-        let subtree = e.attribute("_fullpath").and_then(|path| trees.remove(path));
+        let subtree = e
+            .attribute("ID")
+            .filter(|_| e.name == "SubTree")
+            .and_then(|id| trees.get_mut(id)?.pop_front());
         let below = e
             .child_elements()
             .chain(subtree.into_iter().flat_map(Element::child_elements));
@@ -196,7 +207,10 @@ pub(crate) fn monitor(args: &[&str]) -> Outcome {
                 (lost, wait) = (false, RETRY.0);
                 sleep(Duration::from_secs(1) / o.rate);
             }
-            Err(ClientError::Restarted) => tree = None,
+            Err(ClientError::Restarted) => {
+                tree = None;
+                sleep(Duration::from_secs(1) / o.rate);
+            }
             Err(e) => {
                 if !lost {
                     warn(&format!(
@@ -217,28 +231,39 @@ mod tests {
     use super::*;
     use coppice_monitor::decode_status;
 
+    // As BehaviorTree.CPP writes it: uid 2's subtree is named as its ID, and
+    // the subtree "Leaf" runs twice, once within it.
     const TREE: &[u8] = br#"<root BTCPP_format="4">
 <BehaviorTree ID="Main" _fullpath=""><Sequence name="steps" _uid="1">
-<SubTree ID="Inner" _fullpath="inner" _uid="2"/><Wait _uid="5"/></Sequence></BehaviorTree>
-<BehaviorTree ID="Inner" _fullpath="inner"><Fallback name="a&#x9b;b" _uid="3">
-<SubTree ID="Inner" _fullpath="inner" _uid="4"/></Fallback></BehaviorTree>
+<SubTree ID="Inner" _fullpath="Inner::2" _uid="2"/>
+<SubTree ID="Leaf" _fullpath="Leaf::5" _uid="5"/></Sequence></BehaviorTree>
+<BehaviorTree ID="Inner" _fullpath="Inner">
+<SubTree ID="Leaf" _fullpath="Inner/Leaf::3" _uid="3"/></BehaviorTree>
+<BehaviorTree ID="Leaf" _fullpath="Inner/Leaf::3"><Wait name="a&#x9b;b" _uid="4"/></BehaviorTree>
+<BehaviorTree ID="Leaf" _fullpath="Leaf::5"><Wait name="last" _uid="6"/></BehaviorTree>
 <TreeNodesModel><Action ID="Wait"/></TreeNodesModel></root>"#;
 
     #[test]
     fn a_frame_draws_subtrees_in_place() {
         let rows = rows(TREE).unwrap();
-        // Uid 4's path is already drawn: it is not entered again. Uid 5 has
-        // no status, and 99 is not a status.
-        let buffer = decode_status(&[1, 0, 1, 2, 0, 2, 3, 0, 13, 4, 0, 99]).unwrap();
+        // Uid 5 has no status, and 99 is not a status.
+        let buffer = decode_status(&[1, 0, 1, 2, 0, 2, 3, 0, 13, 4, 0, 99, 6, 0, 1]).unwrap();
         assert_eq!(
             frame(&rows, &buffer),
             "RUNNING         steps\n\
              SUCCESS           Inner\n\
-             IDLE (FAILURE)      a\\u{9b}b\n\
-             IDLE                  Inner\n\
-             ?                 Wait\n\
+             IDLE (FAILURE)      Leaf\n\
+             IDLE                  a\\u{9b}b\n\
+             ?                 Leaf\n\
+             RUNNING             last\n\
              (1 unknown status bytes read as IDLE)\n"
         );
+    }
+
+    #[test]
+    fn a_subtree_without_a_tree_of_its_own_is_one_line() {
+        let xml = br#"<root><BehaviorTree ID="A"><SubTree ID="A" _uid="1"/></BehaviorTree></root>"#;
+        assert_eq!(rows(xml).unwrap().len(), 1);
     }
 
     #[test]

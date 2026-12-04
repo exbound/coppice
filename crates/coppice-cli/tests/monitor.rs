@@ -108,6 +108,12 @@ fn the_live_view_follows_the_tree_through_a_restart_and_an_outage() {
     let mut harness = Harness::start();
     let (mut monitor, mut frames) =
         Running::start(coppice(&[&harness.address, "--rate", "50"]).stderr(Stdio::piped()));
+    // A frame that never comes fails the test instead of hanging it.
+    let pid = monitor.0.id().to_string();
+    std::thread::spawn(move || {
+        sleep(Duration::from_secs(60));
+        let _ = Command::new("kill").arg(pid).status();
+    });
     assert!(
         next_frame(&mut frames)
             .lines()
