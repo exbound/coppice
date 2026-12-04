@@ -119,6 +119,17 @@ fn request_socket(
     Ok(socket)
 }
 
+/// Repeats a call a signal interrupted. Only the wait for the first frame can
+/// be interrupted, so nothing is sent or received twice.
+fn uninterrupted<T>(mut call: impl FnMut() -> zmq::Result<T>) -> zmq::Result<T> {
+    loop {
+        match call() {
+            Err(zmq::Error::EINTR) => {}
+            result => return result,
+        }
+    }
+}
+
 impl Client {
     /// Connects to the publisher's request socket at `host:port` (the
     /// default port is [`crate::DEFAULT_PORT`]). ZeroMQ connects lazily,
@@ -164,8 +175,8 @@ impl Client {
         if let Some(p) = payload {
             frames.push(p);
         }
-        let sent = self.socket.send_multipart(frames, 0);
-        let received = sent.and_then(|()| self.socket.recv_multipart(0));
+        let sent = uninterrupted(|| self.socket.send_multipart(&frames, 0));
+        let received = sent.and_then(|()| uninterrupted(|| self.socket.recv_multipart(0)));
         let reply = match received {
             Ok(reply) => reply,
             Err(zmq::Error::EAGAIN) => {

@@ -41,7 +41,7 @@ In `crates/coppice-monitor`: the live-monitor wire codec (spec §5: headers,
 reply checks, STATUS decoding, transition drains) and a blocking client,
 checked against BehaviorTree.CPP 4.9.0's own publisher.
 The `coppice` binary exposes them as `check`, `save`, `save-as`,
-`export`, `log dump`, `log xml`, `log write` and `monitor` (see [`docs/design-decisions.md`](docs/design-decisions.md)
+`export`, `log dump`, `log xml`, `log write`, `monitor` and `record` (see [`docs/design-decisions.md`](docs/design-decisions.md)
 D10):
 
 ```sh
@@ -50,6 +50,7 @@ coppice save-as tree.xml out.xml --reference          # the reference's save-as
 coppice save trees/a.xml --reference --project project.btproj
 coppice export project.btproj ../release/project.btproj  # the reference's export
 coppice monitor robot.local:1667                      # a running tree, live
+coppice record run.btlog robot.local:1667             # until Ctrl-C
 coppice log dump run.btlog > run.txt                  # one line per transition
 coppice log xml run.btlog > run.xml                   # the tree XML it embeds
 coppice log write run.xml run.txt copy.btlog          # written back: the same bytes

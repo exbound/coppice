@@ -114,8 +114,7 @@ of variants. Diagnostics, meaning conditions the spec says to
 report without refusing (dialect mismatch, port-versus-model mismatch,
 unknown uid, status byte 10), are a separate, collected list, never an
 error. The CLI reports errors as text on standard error, with no error crate:
-`anyhow` would be its first third-party dependency, and nothing yet needs
-more than a message.
+nothing yet needs more than a message.
 
 ## D8. Test harness — Decided; `btview mock` not in place yet
 
@@ -225,6 +224,17 @@ In place now:
   answering is reported once and tried again after 250 ms, doubling to 4 s,
   and one that restarted has its tree fetched again. `--once` prints one
   frame and exits, and fails if nothing answers.
+- `record <file.btlog> [<host>[:<port>]]` records a running tree until
+  Ctrl-C (or a termination request, or its terminal closing), then writes the
+  file (F16). It refuses an existing file or an unwritable directory before
+  it starts, and if the file cannot be written at the end, keeps the recording
+  under a temporary name and says which. It drains every 10 to 500 ms, as
+  rarely as the publisher's buffer allows (spec §5.6), and reports drains that
+  came back full, lost records and failed reads. A publisher that restarts
+  ends the recording: what was recorded is written, and the exit code is 1.
+  `record --help` names the hazards of §5.6. Catching Ctrl-C needs
+  `signal-hook`, since the standard library cannot and the workspace forbids
+  unsafe code.
 - Every file the CLI writes appears complete or not at all.
 - Exit codes: 0 done, 1 the input has a problem or was refused, 2 the
   command line is wrong (an unknown or repeated option, a missing, empty
@@ -233,4 +243,4 @@ In place now:
   as `./-name`. Output cut short by its
   reader, as by `| head`, ends the run quietly with 0.
 
-Not yet: `record` (with F16), blackboards in `monitor` (F15), and `--json`.
+Not yet: blackboards in `monitor` (F15), and `--json`.
