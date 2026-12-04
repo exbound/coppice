@@ -13,12 +13,13 @@ if(POLICY CMP0135)
   cmake_policy(SET CMP0135 NEW)
 endif()
 
-# Only the core library: no tools, examples, tests, ZeroMQ or SQLite.
+# The core library and its ZeroMQ publisher, which links the system's libzmq:
+# no tools, examples, tests or SQLite.
 set(BTCPP_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 set(BTCPP_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
 set(BTCPP_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
-set(BTCPP_GROOT_INTERFACE OFF CACHE BOOL "" FORCE)
+set(BTCPP_GROOT_INTERFACE ON CACHE BOOL "" FORCE)
 set(BTCPP_SQLITE_LOGGING OFF CACHE BOOL "" FORCE)
 
 # The release archive, pinned by hash. To build offline, pass
@@ -40,3 +41,6 @@ endif()
 
 add_executable(btlog_harness btlog_harness.cpp)
 target_link_libraries(btlog_harness PRIVATE behaviortree_cpp)
+
+add_executable(monitor_harness monitor_harness.cpp)
+target_link_libraries(monitor_harness PRIVATE behaviortree_cpp)

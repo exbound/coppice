@@ -249,6 +249,24 @@ fn a_drain_decodes_records() {
 }
 
 #[test]
+fn a_zeroed_record_is_counted_as_lost() {
+    let mut buf = record(5, 1, 1);
+    buf.extend([0; 9]);
+    // A real record at offset 0, to IDLE, is not a zeroed one.
+    buf.extend(record(0, 2, 0));
+    let d = decode_drain(&buf).unwrap();
+    assert_eq!(d.lost, 1);
+    let uids: Vec<_> = d.transitions.iter().map(|t| t.uid).collect();
+    assert_eq!(uids, [1, 2]);
+    // A lost record still took a place in the publisher's buffer.
+    let mut full: Vec<u8> = (1..TRANSITION_BUFFER)
+        .flat_map(|i| record(i as u64, 1, 1))
+        .collect();
+    full.extend([0; 9]);
+    assert!(decode_drain(&full).unwrap().possible_gap);
+}
+
+#[test]
 fn a_full_drain_may_have_a_gap() {
     for (count, gap) in [
         (TRANSITION_BUFFER - 1, false),

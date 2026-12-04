@@ -118,18 +118,21 @@ error. The CLI reports errors as text on standard error, with no error crate:
 `anyhow` would be its first third-party dependency, and nothing yet needs
 more than a message.
 
-## D8. Test harness — Decided for logs; Provisional for the monitor
+## D8. Test harness — Decided; `btview mock` not in place yet
 
 - **BehaviorTree.CPP 4.9.0 is built from source in CI** (it is MIT) into a
   small harness program under `tests/harness/`: CMake fetches the release
-  archive, pinned by SHA-256, and builds only the core library. The harness
+  archive, pinned by SHA-256, and builds only the core library and its
+  publisher, which links the system's libzmq. The harness
   runs self-authored trees and writes `.btlog` with `FileLogger2` along with
   its own record of what it wrote (`btlog_harness`, in place since F11 and
   F12). `just oracle` builds it, runs it, and runs the ignored oracle tests
   against its output; the CI `oracle` job runs that recipe, with the build
   directory cached by the harness sources. The oracle files are generated
-  on each run, never committed. For the monitor-client tests the harness
-  will also serve a `Groot2Publisher`; that part is still Provisional.
+  on each run, never committed. For the monitor-client tests
+  (F13 to F16) a second program, `monitor_harness`, serves a
+  `Groot2Publisher`. The test starts it and commands it over its standard
+  input, and the tree ticks only on command.
 - **`btview mock`** (Apache-2.0, installed with its version pinned) is the
   second, independent publisher.
 - Byte-exact comparisons fail with a hex diff at the first differing
