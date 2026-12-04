@@ -38,7 +38,8 @@ of F10 (dialect suggestion and diagnostics, on a document or a whole
 project). In `crates/coppice-btlog`: F11 and F12 (reading and writing
 `.btlog` recordings, checked against BehaviorTree.CPP 4.9.0's own logger).
 In `crates/coppice-monitor`: the live-monitor wire codec (spec §5: headers,
-reply checks, STATUS decoding, transition drains), without a transport yet.
+reply checks, STATUS decoding, transition drains) and a blocking client,
+checked against BehaviorTree.CPP 4.9.0's own publisher.
 The `coppice` binary exposes them as `check`, `save`, `save-as`,
 `export`, `log dump`, `log xml` and `log write` (see [`docs/design-decisions.md`](docs/design-decisions.md)
 D10):
@@ -62,10 +63,10 @@ This repo follows the Exbound `just` convention. See
 just setup   # install the pinned Rust toolchain (rustup >= 1.28)
 just check   # rustfmt check + clippy, warnings as errors (CI equivalent)
 just test    # cargo test across the workspace
-just oracle  # build the BehaviorTree.CPP harness and test .btlog against it
+just oracle  # build the BehaviorTree.CPP harness and test against it
 ```
 
-`just oracle` also needs CMake and a C++17 compiler; it downloads the
+`just oracle` also needs CMake, a C++17 compiler and the libzmq headers; it downloads the
 BehaviorTree.CPP 4.9.0 release archive unless `BTCPP_SOURCE_DIR` points at
 an extracted copy.
 

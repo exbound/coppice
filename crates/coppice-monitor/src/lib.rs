@@ -388,6 +388,9 @@ pub struct Drain {
     /// publisher may have dropped older ones. A heuristic: the publisher
     /// gives no signal.
     pub possible_gap: bool,
+    /// Transitions the publisher sent as nine zero bytes, which are not in
+    /// `transitions`: what happened is lost (spec §5.6).
+    pub lost: usize,
 }
 
 /// Why a drain was not accepted.
@@ -427,7 +430,13 @@ pub fn decode_drain(payload: &[u8]) -> Result<Drain, DrainError> {
         }));
     }
     let mut transitions = Vec::with_capacity(records.len());
+    let mut lost = 0;
     for (index, r) in records.iter().enumerate() {
+        // No node has uid 0.
+        if *r == [0; RECORD_LEN] {
+            lost += 1;
+            continue;
+        }
         let Some(status) = Status::from_byte(r[8]) else {
             return Err(DrainError::Status {
                 offset: index * RECORD_LEN + 8,
@@ -443,8 +452,9 @@ pub fn decode_drain(payload: &[u8]) -> Result<Drain, DrainError> {
         });
     }
     Ok(Drain {
-        possible_gap: transitions.len() == TRANSITION_BUFFER,
+        possible_gap: records.len() == TRANSITION_BUFFER,
         transitions,
+        lost,
     })
 }
 

@@ -45,3 +45,4 @@ whose provenance cannot be stated does not belong in the suite.
 | What | Provenance | Used by |
 |------|------------|---------|
 | `.btlog` oracle (`target/btlog-oracle/`) | written on each `just oracle` run by `tests/harness/btlog_harness`, which ticks self-authored trees under BehaviorTree.CPP 4.9.0 (MIT, release archive pinned by SHA-256 in `tests/harness/CMakeLists.txt`) and logs them with the library's `FileLogger2` | F11, F12 |
+| live recording (`target/tmp/monitor-oracle.btlog`) | written on each `just oracle` run by the library's `FileLogger2` in `tests/harness/monitor_harness`, from a self-authored tree | F16 |

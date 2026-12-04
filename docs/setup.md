@@ -27,7 +27,8 @@ Toolchain prerequisites and the local development loop for coppice.
 dependencies downloads the new crates once into cargo's cache; in a
 sandboxed agent session that cannot write `~/.cargo/registry`, a person
 runs `cargo fetch` once, outside the sandbox. `just oracle` (the `.btlog`
-oracle, spec §8) also needs CMake 3.16.3 or later and a C++17 compiler
+and live-monitor oracles, spec §8) also needs the system's libzmq with its
+headers (`libzmq3-dev` on Debian/Ubuntu), CMake 3.16.3 or later and a C++17 compiler
 using GCC's libstdc++ (as on Linux; not libc++ or MSVC, whose clocks the
 harness's timing assumption does not hold for), to build BehaviorTree.CPP 4.9.0 and the
 harness in `tests/harness/`. It runs with CMake 3.31.6 and GCC 14.2 locally,

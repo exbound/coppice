@@ -212,9 +212,9 @@ fn the_scenarios_cover_the_format() {
             "status {status} never logged"
         );
     }
-    // A skipped node keeps its IDLE status and logs nothing (BT 4.9.0
-    // `src/tree_node.cpp:151-155`), so SKIPPED never reaches a log from
-    // ticking. The byte is covered by the synthetic tests instead.
+    // A node its precondition skips keeps its IDLE status and logs nothing
+    // (BT 4.9.0 `src/tree_node.cpp:151-155`), so SKIPPED reaches no log here.
+    // The monitor oracle logs it, and the synthetic tests cover the byte.
     assert!(all.iter().all(|&(_, s)| s != 4), "SKIPPED was logged");
     assert!(all.iter().any(|&(u, _)| u > 255), "no uid above 255");
     assert!(cases.iter().any(|c| c.rows.is_empty()), "no empty log");
